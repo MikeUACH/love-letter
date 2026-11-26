@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Our love story</string>
+    <string name="title_activity_main">Our love story</string>
+    <string name="package_name">com.miguel.loveletter</string>
+    <string name="custom_url_scheme">com.miguel.loveletter</string>
+</resources>
