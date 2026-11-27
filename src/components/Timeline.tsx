@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useMutation } from "@tanstack/react-query";
+import { App } from "@capacitor/app";
 import { Camera, Music2, Pause, Play, Plus, X, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -21,6 +22,7 @@ const SPOTIFY_CLIENT_ID = "90c592f4b2024fd8b07413b63a277bfb";
 const SPOTIFY_SCOPES = "streaming user-read-email user-read-private user-read-playback-state user-modify-playback-state user-read-currently-playing";
 const SPOTIFY_TOKEN_URL = "https://accounts.spotify.com/api/token";
 const SPOTIFY_SDK_URL = "https://sdk.scdn.co/spotify-player.js";
+const SPOTIFY_REDIRECT_URI = "com.miguel.loveletter://callback";
 
 function generateCodeVerifier(): string {
   const array = new Uint8Array(32);
@@ -519,7 +521,7 @@ export function Timeline() {
         return;
       }
 
-      const redirectUri = window.location.origin;
+      const redirectUri = SPOTIFY_REDIRECT_URI;
       const token = await exchangeCodeForToken(code, codeVerifier, redirectUri);
       if (!cancelled && token) {
         setSpotifyToken(token);
@@ -532,6 +534,35 @@ export function Timeline() {
     return () => {
       cancelled = true;
     };
+  }, []);
+
+  // Handle Spotify OAuth deep link redirect (Android)
+  useEffect(() => {
+    const sub = App.addListener("appUrlOpen", (data: any) => {
+      const url = data.url;
+      if (!url) return;
+
+      // Parse the authorization code from the deep link URL
+      const urlObj = new URL(url);
+      const code = urlObj.searchParams.get("code");
+
+      if (!code) return;
+
+      const codeVerifier = sessionStorage.getItem("spotify_code_verifier");
+      if (!codeVerifier) {
+        console.error("No code verifier found in sessionStorage.");
+        return;
+      }
+
+      exchangeCodeForToken(code, codeVerifier, SPOTIFY_REDIRECT_URI).then((token) => {
+        if (token) {
+          setSpotifyToken(token);
+          sessionStorage.removeItem("spotify_code_verifier");
+        }
+      });
+    });
+
+    return () => sub.remove();
   }, []);
 
   // Load Spotify Web Playback SDK and create player
@@ -787,11 +818,10 @@ export function Timeline() {
           <Button
             variant="outline"
             onClick={async () => {
-              const redirectUri = window.location.origin;
               const codeVerifier = generateCodeVerifier();
               sessionStorage.setItem("spotify_code_verifier", codeVerifier);
               const codeChallenge = await generateCodeChallenge(codeVerifier);
-              window.location.href = getSpotifyAuthUrl(redirectUri, codeChallenge);
+              window.location.href = getSpotifyAuthUrl(SPOTIFY_REDIRECT_URI, codeChallenge);
             }}
             className="spotify-connect-btn"
           >
