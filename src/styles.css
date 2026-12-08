@@ -208,6 +208,177 @@ h1 { font-family: var(--font-serif); font-weight: 400; font-size: 88px; line-hei
   animation: spotify-pulse 2s infinite;
 }
 
+.calendar-sync-status {
+  margin: 6px 0 0;
+  font-size: 11px;
+  line-height: 1.4;
+}
+.calendar-sync-synced { color: var(--primary); }
+.calendar-sync-local { color: var(--muted-foreground); }
+.relationship-pets {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  max-width: 440px;
+  margin: 10px auto 2px;
+  padding: 7px 10px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: color-mix(in oklch, var(--background) 76%, var(--accent));
+  text-align: center;
+}
+.relationship-pet-tabs {
+  display: flex;
+  width: min(100%, 280px);
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: color-mix(in oklch, var(--background) 76%, var(--accent));
+}
+.relationship-pet-tab {
+  flex: 1 1 0;
+  height: 32px;
+  min-width: 0;
+  gap: 5px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  color: var(--muted-foreground);
+  font-family: var(--font-serif);
+  font-size: 14px;
+}
+.relationship-pet-tab[aria-pressed="true"] {
+  background: color-mix(in oklch, var(--primary) 16%, var(--background));
+  color: var(--primary);
+  box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--primary) 22%, transparent);
+}
+.relationship-pet-selected {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  width: 100%;
+}
+.relationship-pet-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  align-items: center;
+}
+.relationship-pet-mood {
+  color: var(--primary);
+  font-family: var(--font-serif);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.2;
+}
+.relationship-pet-count {
+  color: var(--muted-foreground);
+  font-size: 10px;
+  line-height: 1.3;
+}
+.relationship-pet-art {
+  position: relative;
+  width: clamp(72px, 26vw, 106px);
+  aspect-ratio: 1;
+}
+.relationship-pet-art > img,
+.relationship-pet-overlay {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.relationship-pet-art > img {
+  object-fit: contain;
+}
+.relationship-pet-overlay {
+  overflow: visible;
+  pointer-events: none;
+}
+.pet-flower path:first-child {
+  fill: none;
+  stroke: #638861;
+  stroke-linecap: round;
+  stroke-width: 12;
+}
+.pet-flower path:nth-child(2) {
+  fill: #81a878;
+  stroke: #4b674a;
+  stroke-width: 6;
+}
+.pet-flower circle {
+  fill: #f59bb1;
+  stroke: #66505a;
+  stroke-width: 6;
+}
+.pet-flower .pet-flower-center {
+  fill: #f7d875;
+}
+.pet-flower-heart {
+  fill: #f27b9d;
+  stroke: #54454b;
+  stroke-width: 7;
+}
+.pet-flower-sparkles {
+  fill: #f5d875;
+  stroke: #675a42;
+  stroke-width: 5;
+  stroke-linejoin: round;
+}
+.pet-celebration-heart path:first-child {
+  fill: #f27b9d;
+  stroke: #54454b;
+  stroke-width: 7;
+}
+.pet-celebration-heart .pet-celebration-sparkle {
+  fill: #f5d875;
+  stroke: #675a42;
+  stroke-width: 5;
+  stroke-linejoin: round;
+}
+.relationship-pets-excited .relationship-pet-art {
+  animation: pet-excited-bounce 1.6s ease-in-out infinite;
+}
+.relationship-pets-celebrating .relationship-pet-art {
+  animation: pet-celebrate-bounce 1.2s ease-in-out infinite;
+}
+@keyframes pet-excited-bounce {
+  50% { transform: translateY(-3px) rotate(2deg); }
+}
+@keyframes pet-celebrate-bounce {
+  50% { transform: translateY(-5px) rotate(-2deg); }
+}
+@media (max-width: 360px) {
+  .relationship-pets { padding: 6px; }
+  .relationship-pet-art { width: 82px; }
+  .relationship-pet-mood { font-size: 12px; }
+  .relationship-pet-count { font-size: 9px; }
+}
+.calendar-date-form { width: 100%; min-width: 0; container-type: inline-size; }
+.calendar-form-controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+.calendar-time-label { flex: 1 1 9rem; min-width: 0; }
+.calendar-time-input { width: 6rem; min-width: 0; }
+.calendar-save-button { max-width: 100%; min-width: 0; white-space: normal; }
+
+@container (max-width: 360px) {
+  .calendar-save-button {
+    flex: 0 1 100%;
+    width: 100%;
+    text-align: center;
+  }
+}
+
 @keyframes spotify-pulse {
   0%, 100% { opacity: 1; }
   50% { opacity: 0.4; }

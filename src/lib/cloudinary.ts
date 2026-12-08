@@ -31,8 +31,10 @@ function getCloudinaryErrorMessage(value: unknown): string | undefined {
   return undefined;
 }
 
+const DEFAULT_CLOUDINARY_CLOUD_NAME = "n0bu9zdy";
+
 export async function uploadImageToCloudinary(file: File): Promise<string> {
-  const cloudName = import.meta.env.VITE_CLOUDINARY_CLOUD_NAME;
+  const cloudName = import.meta.env.VITE_CLOUDINARY_CLOUD_NAME || DEFAULT_CLOUDINARY_CLOUD_NAME;
   if (!cloudName) {
     throw new Error("Configura VITE_CLOUDINARY_CLOUD_NAME para subir fotos.");
   }

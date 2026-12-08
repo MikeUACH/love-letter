@@ -101,9 +101,21 @@ between devices until a shared database is connected.
 
 ### Supabase (optional)
 
-To persist and sync memories across devices, run `supabase/schema.sql` against
-your Supabase project and set `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY`.
-When these are unset, memories fall back to local-only storage.
+To persist and sync memories and calendar dates across devices, run
+`supabase/schema.sql` against your Supabase project and set `VITE_SUPABASE_URL`
+and `VITE_SUPABASE_ANON_KEY`. The schema enables anonymous read/insert/delete
+access for the shared calendar and adds its table to Supabase Realtime. If the
+calendar cannot reach Supabase, appointments remain available only in that
+browser and the calendar shows a local-only status.
+
+On Android, WorkManager syncs shared dates from Supabase at app startup and
+polls while the app is closed, with a 15-minute minimum interval and a network
+connection. Each installation schedules its own local reminders after syncing;
+new shared dates may take up to the next poll to reach the other phone. Dates
+saved only on one device can only remind that device. Android may delay
+background work because of battery or manufacturer restrictions, so this is
+best-effort rather than instant push. Once scheduled, Android can show the
+reminder while the app is closed.
 
 ### Resend (optional)
 

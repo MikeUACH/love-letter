@@ -1,8 +1,13 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { App } from "@capacitor/app";
-import { Camera, Music2, Pause, Play, Plus, X, Trash2 } from "lucide-react";
+import { Browser } from "@capacitor/browser";
+import { Capacitor, registerPlugin } from "@capacitor/core";
+import { LocalNotifications } from "@capacitor/local-notifications";
+import { Haptics, ImpactStyle } from "@capacitor/haptics";
+import { Camera, Heart, Music2, Pause, Play, Plus, X, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { RelationshipPets } from "@/components/RelationshipPets";
 import {
   memories as baseMemories,
   sortMemories,
@@ -14,6 +19,11 @@ import {
   insertMemory,
   fetchMemories,
   deleteMemory,
+  subscribeToNewMemories,
+  fetchSpecialDates,
+  insertSpecialDate,
+  deleteSpecialDate,
+  subscribeToSpecialDates,
   type MemoryRow,
 } from "@/lib/supabase";
 
@@ -23,6 +33,9 @@ const SPOTIFY_SCOPES = "streaming user-read-email user-read-private user-read-pl
 const SPOTIFY_TOKEN_URL = "https://accounts.spotify.com/api/token";
 const SPOTIFY_SDK_URL = "https://sdk.scdn.co/spotify-player.js";
 const SPOTIFY_REDIRECT_URI = "com.miguel.loveletter://callback";
+const CalendarReminderSync = registerPlugin<{ syncNow: () => Promise<void> }>(
+  "CalendarReminderSync",
+);
 
 function generateCodeVerifier(): string {
   const array = new Uint8Array(32);
@@ -146,32 +159,67 @@ async function fetchSpotifyTrackInfo(musicUrl: string): Promise<{ title: string;
 }
 
 function MusicPlayButton({
+  trackId,
   trackUri,
   trackInfo,
   isPlaying,
   onTogglePlay,
 }: {
+  trackId: string | null;
   trackUri: string | null;
   trackInfo: { title: string; artist: string } | null;
   isPlaying: boolean;
   onTogglePlay: () => void;
 }) {
-  const displayTitle = trackInfo?.title || trackInfo?.artist || "Spotify";
+  const [showEmbed, setShowEmbed] = useState(false);
+
+  const handleToggle = () => {
+    onTogglePlay();
+    setShowEmbed((prev) => !prev);
+  };
+
   return (
-    <div className="memory-song-row">
-      <span className="memory-song-info">
-        <span className="memory-song-note">♪</span>
-        {trackInfo ? `${trackInfo.artist} – ${trackInfo.title}` : "Spotify"}
-      </span>
-      <Button
-        variant="ghost"
-        className="memory-music"
-        aria-label={isPlaying ? "Pausar música" : "Reproducir música"}
-        onClick={onTogglePlay}
-        disabled={!trackUri}
-      >
-        {isPlaying ? <Pause size={14} /> : <Play size={14} />}
-      </Button>
+    <div className="memory-music-container">
+      <div className="memory-song-row">
+        <span className="memory-song-info">
+          <span className="memory-song-note">♪</span>
+          {trackInfo ? `${trackInfo.artist} – ${trackInfo.title}` : "Spotify"}
+        </span>
+        <Button
+          variant="ghost"
+          className="memory-music"
+          aria-label={isPlaying || showEmbed ? "Pausar música" : "Escuchar música"}
+          onClick={handleToggle}
+          disabled={!trackUri && !trackId}
+        >
+          {isPlaying || showEmbed ? <Pause size={14} /> : <Play size={14} />}
+          <span className="ml-1 text-[10px]">{showEmbed ? "Ocultar" : "Escuchar"}</span>
+        </Button>
+      </div>
+
+      {showEmbed && trackId && (
+        <div className="memory-embed-wrapper mt-2 overflow-hidden rounded-xl">
+          <iframe
+            src={`https://open.spotify.com/embed/track/${trackId}?utm_source=generator&theme=0`}
+            width="100%"
+            height="80"
+            frameBorder="0"
+            allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture"
+            loading="lazy"
+            style={{ borderRadius: "12px", border: "none" }}
+          />
+          <div className="flex justify-end mt-1 px-1">
+            <a
+              href={`https://open.spotify.com/track/${trackId}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-[11px] text-muted-foreground hover:text-primary transition-colors flex items-center gap-1"
+            >
+              Abrir en App Spotify ↗
+            </a>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -187,7 +235,7 @@ function MemoryCard({
   memory: Memory;
   side: "left" | "right";
   onDelete?: (() => void) | undefined;
-  onPlayMusic?: ((trackUri: string | null) => void) | undefined;
+  onPlayMusic?: ((trackUri: string | null, musicUrl?: string) => void) | undefined;
   trackInfo?: { title: string; artist: string } | null;
   isPlaying?: boolean;
 }) {
@@ -248,10 +296,11 @@ function MemoryCard({
         {memory.description && <p>“{memory.description}”</p>}
         {memory.music_url && onPlayMusic && (
           <MusicPlayButton
+            trackId={extractSpotifyTrackId(memory.music_url!)}
             trackUri={trackUriFromMemory(memory.music_url!)}
             trackInfo={trackInfo ?? resolvedTrackInfo}
             isPlaying={isPlaying === true}
-            onTogglePlay={() => onPlayMusic(trackUriFromMemory(memory.music_url!))}
+            onTogglePlay={() => onPlayMusic(trackUriFromMemory(memory.music_url!), memory.music_url!)}
           />
         )}
         {onDelete && (
@@ -478,12 +527,666 @@ function escapeHtml(s: string): string {
   return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 }
 
+function AnniversaryBanner() {
+  const [timeState, setTimeState] = useState({ days: 0, hours: 0, minutes: 0, seconds: 0, isFuture: false });
+
+  useEffect(() => {
+    const targetDate = new Date("2026-10-03T00:00:00");
+
+    const updateCounter = () => {
+      const now = new Date();
+      const diffMs = now.getTime() - targetDate.getTime();
+      const isFuture = diffMs < 0;
+      const absDiff = Math.abs(diffMs);
+
+      const days = Math.floor(absDiff / (1000 * 60 * 60 * 24));
+      const hours = Math.floor((absDiff / (1000 * 60 * 60)) % 24);
+      const minutes = Math.floor((absDiff / 1000 / 60) % 60);
+      const seconds = Math.floor((absDiff / 1000) % 60);
+
+      setTimeState({ days, hours, minutes, seconds, isFuture });
+    };
+
+    updateCounter();
+    const interval = setInterval(updateCounter, 1000);
+    return () => clearInterval(interval);
+  }, []);
+
+  return (
+    <div className="anniversary-banner bg-white/90 dark:bg-card/90 backdrop-blur border border-pink-200/80 rounded-2xl p-5 my-3 text-center shadow-sm max-w-lg mx-auto">
+      <p className="text-xs uppercase tracking-widest text-pink-500 font-semibold">
+        Desde el 3 de octubre de 2026
+      </p>
+      <h3 className="text-2xl md:text-3xl font-serif font-bold text-pink-600 dark:text-pink-400 mt-1">
+        {timeState.isFuture ? (
+          <>Faltan <span className="text-pink-600">{timeState.days}</span> días para nuestro día ♡</>
+        ) : (
+          <><span className="text-pink-600">{timeState.days}</span> días, <span className="text-pink-600">{timeState.hours}</span>h <span className="text-pink-600">{timeState.minutes}</span>m <span className="text-pink-600">{timeState.seconds}</span>s juntos ♡</>
+        )}
+      </h3>
+      <p className="text-sm italic text-muted-foreground mt-1">
+        cada segundo cuenta a tu lado
+      </p>
+    </div>
+  );
+}
+
+type CustomDateItem = {
+  id: string;
+  date: string; // YYYY-MM-DD
+  title: string;
+  time?: string; // HH:mm
+};
+
+let notificationPermissionRequest: Promise<boolean> | null = null;
+let notificationPermissionDenied = false;
+
+async function ensureLocalNotificationPermission(): Promise<boolean> {
+  const currentPermission = await LocalNotifications.checkPermissions();
+  if (currentPermission.display === "granted") {
+    notificationPermissionDenied = false;
+    return true;
+  }
+  if (notificationPermissionDenied) return false;
+
+  if (!notificationPermissionRequest) {
+    notificationPermissionRequest = LocalNotifications.requestPermissions()
+      .then((permission) => {
+        notificationPermissionDenied = permission.display !== "granted";
+        if (notificationPermissionDenied) {
+          console.warn("[Reminder] Notification permission was not granted.");
+        }
+        return !notificationPermissionDenied;
+      })
+      .finally(() => {
+        notificationPermissionRequest = null;
+      });
+  }
+
+  return notificationPermissionRequest;
+}
+
+function notificationIdForDate(id: string): number {
+  let hash = 2166136261;
+  for (let index = 0; index < id.length; index += 1) {
+    hash = Math.imul(hash ^ id.charCodeAt(index), 16777619) >>> 0;
+  }
+  return (hash % 2147483646) + 1;
+}
+
+async function requestAndroidCalendarReminderSync(): Promise<boolean> {
+  if (Capacitor.getPlatform() !== "android") return false;
+
+  try {
+    await CalendarReminderSync.syncNow();
+    return true;
+  } catch (error) {
+    console.error("[Reminder] Could not start Android calendar sync:", error);
+    return false;
+  }
+}
+
+async function scheduleReminderNotification(item: CustomDateItem): Promise<void> {
+  if (!Capacitor.isNativePlatform()) return;
+
+  const time = item.time || "20:00";
+  const target = new Date(`${item.date}T${time}:00`);
+  if (!Number.isFinite(target.getTime()) || target.getTime() <= Date.now()) return;
+
+  if (
+    Capacitor.getPlatform() === "android" &&
+    !item.id.startsWith("local-") &&
+    (await requestAndroidCalendarReminderSync())
+  ) {
+    return;
+  }
+
+  try {
+    if (!(await ensureLocalNotificationPermission())) return;
+    await LocalNotifications.schedule({
+      notifications: [
+        {
+          title: "❤️ ¡Hoy tienen una cita / plan especial!",
+          body: `"${item.title}" a las ${time}`,
+          id: notificationIdForDate(item.id),
+          schedule: { at: target },
+        },
+      ],
+    });
+  } catch (error) {
+    console.error("[Reminder] Error scheduling calendar notification:", error);
+  }
+}
+
+async function cancelReminderNotification(id: string): Promise<void> {
+  if (!Capacitor.isNativePlatform()) return;
+  if (
+    Capacitor.getPlatform() === "android" &&
+    !id.startsWith("local-") &&
+    (await requestAndroidCalendarReminderSync())
+  ) {
+    return;
+  }
+
+  try {
+    await LocalNotifications.cancel({
+      notifications: [{ id: notificationIdForDate(id) }],
+    });
+  } catch (error) {
+    console.error("[Reminder] Error cancelling calendar notification:", error);
+  }
+}
+
+function readLocalCalendarDates(): CustomDateItem[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const saved = localStorage.getItem("custom_love_dates");
+    if (!saved) return [];
+    const parsed: unknown = JSON.parse(saved);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      (item): item is CustomDateItem =>
+        typeof item === "object" &&
+        item !== null &&
+        "id" in item &&
+        typeof item.id === "string" &&
+        "date" in item &&
+        typeof item.date === "string" &&
+        "title" in item &&
+        typeof item.title === "string" &&
+        (!("time" in item) || typeof item.time === "string"),
+    );
+  } catch (error) {
+    console.error("[Reminder] Could not read saved calendar dates:", error);
+    return [];
+  }
+}
+
+function LoveCalendar({ memories }: { memories: Memory[] }) {
+  const [currentDate, setCurrentDate] = useState(() => new Date());
+  const [selectedDateStr, setSelectedDateStr] = useState<string | null>(null);
+  const [customDates, setCustomDates] = useState<CustomDateItem[]>(() => {
+    if (typeof window !== "undefined") {
+      try {
+        const saved = localStorage.getItem("custom_love_dates");
+        return saved ? JSON.parse(saved) : [];
+      } catch {
+        return [];
+      }
+    }
+    return [];
+  });
+  const initialCustomDates = useRef(customDates);
+  const [calendarSyncStatus, setCalendarSyncStatus] = useState<"syncing" | "synced" | "local">("syncing");
+  const [newTitle, setNewTitle] = useState("");
+  const [newTime, setNewTime] = useState("20:00");
+  const [isAddingDate, setIsAddingDate] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    let unsubscribe: (() => void) | undefined;
+
+    const mergeDates = (...groups: CustomDateItem[][]) => {
+      const byId = new Map<string, CustomDateItem>();
+      const eventKeys = new Set<string>();
+      for (const item of groups.flat()) {
+        const eventKey = `${item.date}|${item.title}|${item.time ?? ""}`;
+        if (!byId.has(item.id) && !eventKeys.has(eventKey)) {
+          byId.set(item.id, item);
+          eventKeys.add(eventKey);
+        }
+      }
+      return [...byId.values()];
+    };
+
+    try {
+      unsubscribe = subscribeToSpecialDates(
+        (date) => {
+          const item: CustomDateItem = {
+            id: date.id,
+            date: date.date,
+            title: date.title,
+            ...(date.time ? { time: date.time } : {}),
+          };
+          setCustomDates((prev) => mergeDates(prev, [item]));
+        },
+        (id) => setCustomDates((prev) => prev.filter((item) => item.id !== id)),
+      );
+    } catch (error) {
+      console.error("[Calendar] Could not subscribe to shared dates:", error);
+    }
+
+    const syncDates = async () => {
+      try {
+        const remoteDates = await fetchSpecialDates();
+        if (cancelled) return;
+
+        const datesToDisplay: CustomDateItem[] = remoteDates.map((date) => ({
+          id: date.id,
+          date: date.date,
+          title: date.title,
+          ...(date.time ? { time: date.time } : {}),
+        }));
+        let hasLocalOnlyDates = false;
+        for (const localDate of initialCustomDates.current) {
+          const alreadyShared = remoteDates.some(
+            (remoteDate) =>
+              remoteDate.date === localDate.date &&
+              remoteDate.title === localDate.title &&
+              (remoteDate.time ?? "") === (localDate.time ?? ""),
+          );
+          if (alreadyShared) continue;
+
+          try {
+            const sharedDate = await insertSpecialDate({
+              date: localDate.date,
+              title: localDate.title,
+              ...(localDate.time ? { time: localDate.time } : {}),
+            });
+            datesToDisplay.push({
+              id: sharedDate.id,
+              date: sharedDate.date,
+              title: sharedDate.title,
+              ...(sharedDate.time ? { time: sharedDate.time } : {}),
+            });
+          } catch (error) {
+            console.error("[Calendar] Could not sync a saved local date:", error);
+            datesToDisplay.push(localDate);
+            hasLocalOnlyDates = true;
+          }
+        }
+
+        if (cancelled) return;
+        setCustomDates((prev) => mergeDates(datesToDisplay, prev));
+        setCalendarSyncStatus(hasLocalOnlyDates ? "local" : "synced");
+      } catch (error) {
+        console.error("[Calendar] Could not load shared dates:", error);
+        if (!cancelled) setCalendarSyncStatus("local");
+      }
+    };
+
+    void syncDates();
+    return () => {
+      cancelled = true;
+      unsubscribe?.();
+    };
+  }, []);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem("custom_love_dates", JSON.stringify(customDates));
+    } catch {
+      console.error("[Calendar] Could not save dates to this device.");
+    }
+  }, [customDates]);
+
+  const year = currentDate.getFullYear();
+  const month = currentDate.getMonth();
+
+  const monthNames = [
+    "Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio",
+    "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"
+  ];
+
+  const daysInMonth = new Date(year, month + 1, 0).getDate();
+  const firstDayOfWeek = (new Date(year, month, 1).getDay() + 6) % 7; // Monday = 0
+
+  const prevMonth = () => {
+    setCurrentDate(new Date(year, month - 1, 1));
+    setSelectedDateStr(null);
+    setIsAddingDate(false);
+  };
+
+  const nextMonth = () => {
+    setCurrentDate(new Date(year, month + 1, 1));
+    setSelectedDateStr(null);
+    setIsAddingDate(false);
+  };
+
+  const memoryDates = new Set(memories.map((m) => m.date));
+  const customDateSet = new Set(customDates.map((cd) => cd.date));
+  const anniversaryDateStr = "2026-10-03";
+
+  const now = new Date();
+  const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+  const visibleMonthPrefix = `${year}-${String(month + 1).padStart(2, "0")}`;
+  const monthlyDateCount = new Set(
+    customDates
+      .filter((date) => date.date.startsWith(`${visibleMonthPrefix}-`))
+      .map((date) => `${date.date}|${date.title}|${date.time ?? "20:00"}`),
+  ).size;
+  const specialDateToday =
+    todayStr === anniversaryDateStr ||
+    customDates.some((date) => date.date === todayStr);
+
+  const handleDayClick = (dayNum: number) => {
+    const formattedMonth = String(month + 1).padStart(2, "0");
+    const formattedDay = String(dayNum).padStart(2, "0");
+    const dateStr = `${year}-${formattedMonth}-${formattedDay}`;
+    setSelectedDateStr(dateStr === selectedDateStr ? null : dateStr);
+    setIsAddingDate(false);
+    setNewTitle("");
+    setNewTime("20:00");
+  };
+
+  const handleAddCustomDate = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!selectedDateStr || !newTitle.trim()) return;
+
+    const localItem: CustomDateItem = {
+      id: `local-${Date.now()}`,
+      date: selectedDateStr,
+      title: newTitle.trim(),
+      time: newTime || "20:00",
+    };
+
+    setCalendarSyncStatus("syncing");
+    let savedItem = localItem;
+    try {
+      const sharedDate = await insertSpecialDate({
+        date: localItem.date,
+        title: localItem.title,
+        ...(localItem.time ? { time: localItem.time } : {}),
+      });
+      savedItem = {
+        id: sharedDate.id,
+        date: sharedDate.date,
+        title: sharedDate.title,
+        ...(sharedDate.time ? { time: sharedDate.time } : {}),
+      };
+      setCalendarSyncStatus("synced");
+    } catch (error) {
+      console.error("[Calendar] Could not share this date; saving it on this device instead:", error);
+      setCalendarSyncStatus("local");
+    }
+
+    setCustomDates((prev) => {
+      const alreadyAdded = prev.some(
+        (item) =>
+          item.id === savedItem.id ||
+          (item.date === savedItem.date &&
+            item.title === savedItem.title &&
+            (item.time ?? "") === (savedItem.time ?? "")),
+      );
+      return alreadyAdded ? prev : [...prev, savedItem];
+    });
+    void scheduleReminderNotification(savedItem);
+    setNewTitle("");
+    setNewTime("20:00");
+    setIsAddingDate(false);
+  };
+
+  const handleDeleteCustomDate = async (id: string) => {
+    if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
+      try {
+        await deleteSpecialDate(id);
+      } catch (error) {
+        console.error("[Calendar] Could not delete the shared date:", error);
+        setCalendarSyncStatus("local");
+        return;
+      }
+    } else {
+      setCalendarSyncStatus("local");
+    }
+    void cancelReminderNotification(id);
+    setCustomDates((prev) => prev.filter((cd) => cd.id !== id));
+  };
+
+  const selectedMemories = selectedDateStr
+    ? memories.filter((m) => m.date === selectedDateStr)
+    : [];
+
+  const selectedCustomDates = selectedDateStr
+    ? customDates.filter((cd) => cd.date === selectedDateStr)
+    : [];
+
+  return (
+    <div className="love-calendar mt-4 bg-pink-50/80 dark:bg-card/80 rounded-2xl p-5 border border-pink-200/80 shadow-sm">
+      <div className="calendar-header-title text-center mb-4 pb-3 border-b border-pink-200/60">
+        <h4 className="font-serif font-bold text-base md:text-lg text-pink-600 dark:text-pink-400 flex items-center justify-center gap-1.5">
+          <span>📅</span> Calendario de Fechas Especiales
+        </h4>
+        <p className="text-xs text-muted-foreground italic mt-0.5">
+          Guarda nuestras citas, viajes y próximos planes juntos ♡
+        </p>
+        <RelationshipPets
+          monthlyDateCount={monthlyDateCount}
+          monthLabel={monthNames[month] ?? "Mes"}
+          specialDateToday={specialDateToday}
+        />
+        <p className={`calendar-sync-status calendar-sync-${calendarSyncStatus}`} role="status" aria-live="polite">
+          {calendarSyncStatus === "syncing"
+            ? "Sincronizando calendario…"
+            : calendarSyncStatus === "synced"
+              ? "Citas compartidas entre dispositivos ♡"
+              : "No se puede sincronizar; las citas quedan guardadas en este dispositivo"}
+        </p>
+      </div>
+
+      <div className="flex items-center justify-between mb-4 px-1">
+        <button
+          onClick={prevMonth}
+          className="p-2 rounded-full hover:bg-pink-100 text-pink-700 dark:hover:bg-pink-950 text-sm font-bold transition-colors"
+          aria-label="Mes anterior"
+        >
+          ◀
+        </button>
+        <span className="font-serif font-bold text-base md:text-lg text-pink-600 dark:text-pink-400">
+          {monthNames[month]} {year}
+        </span>
+        <button
+          onClick={nextMonth}
+          className="p-2 rounded-full hover:bg-pink-100 text-pink-700 dark:hover:bg-pink-950 text-sm font-bold transition-colors"
+          aria-label="Mes siguiente"
+        >
+          ▶
+        </button>
+      </div>
+
+      <div className="grid grid-cols-7 gap-1.5 text-center text-xs font-bold text-pink-500/90 mb-2">
+        <span>Lu</span><span>Ma</span><span>Mi</span><span>Ju</span><span>Vi</span><span>Sá</span><span>Do</span>
+      </div>
+
+      <div className="grid grid-cols-7 gap-1.5 text-center text-sm">
+        {Array.from({ length: firstDayOfWeek }).map((_, i) => (
+          <div key={`empty-${i}`} />
+        ))}
+
+        {Array.from({ length: daysInMonth }).map((_, i) => {
+          const dayNum = i + 1;
+          const formattedMonth = String(month + 1).padStart(2, "0");
+          const formattedDay = String(dayNum).padStart(2, "0");
+          const dateStr = `${year}-${formattedMonth}-${formattedDay}`;
+
+          const isToday = dateStr === todayStr;
+          const isAnniversary = dateStr === anniversaryDateStr;
+          const hasMemory = memoryDates.has(dateStr);
+          const hasCustomDate = customDateSet.has(dateStr);
+          const isSelected = dateStr === selectedDateStr;
+
+          return (
+            <button
+              key={dayNum}
+              onClick={() => handleDayClick(dayNum)}
+              className={`h-9 w-9 mx-auto rounded-full flex flex-col items-center justify-center transition-all relative text-sm font-medium ${
+                isSelected
+                  ? "bg-pink-500 text-white font-bold shadow-md scale-105"
+                  : isToday
+                  ? "ring-2 ring-pink-500 font-bold text-pink-600 bg-pink-100/90 shadow-sm"
+                  : isAnniversary
+                  ? "bg-pink-200 dark:bg-pink-900/80 text-pink-700 dark:text-pink-300 font-bold border border-pink-400/50"
+                  : hasCustomDate || hasMemory
+                  ? "bg-pink-100 dark:bg-pink-950/80 text-pink-900 dark:text-pink-200 font-bold"
+                  : "hover:bg-pink-100/50 text-foreground"
+              }`}
+            >
+              <span>{dayNum}</span>
+              {isToday && !isSelected && (
+                <span className="text-[7px] leading-none uppercase font-extrabold text-pink-600 absolute -top-1 bg-white dark:bg-card px-1 rounded-full border border-pink-300 shadow-2xs">HOY</span>
+              )}
+              {(isAnniversary || hasCustomDate || hasMemory) && !isSelected && (
+                <span className="text-[9px] leading-none text-pink-500 absolute -bottom-0.5">♥</span>
+              )}
+            </button>
+          );
+        })}
+      </div>
+
+      {selectedDateStr && (
+        <div className="mt-4 pt-4 border-t border-pink-200/80 text-left text-sm">
+          <div className="flex items-center justify-between mb-2">
+            <p className="font-bold text-pink-600 dark:text-pink-400 text-sm">
+              {formatDate(selectedDateStr)}:
+            </p>
+            <button
+              onClick={() => setIsAddingDate(!isAddingDate)}
+              className="text-xs text-pink-600 hover:text-pink-800 font-semibold hover:underline flex items-center gap-1"
+            >
+              {isAddingDate ? "Cancelar" : "+ Recordatorio / Cita"}
+            </button>
+          </div>
+
+          {isAddingDate && (
+            <form onSubmit={handleAddCustomDate} className="calendar-date-form my-3 space-y-2 bg-white/90 dark:bg-card p-3 rounded-2xl border border-pink-200 shadow-sm">
+              <input
+                type="text"
+                placeholder="Ej: Cita en restaurante, Viaje juntos..."
+                value={newTitle}
+                onChange={(e) => setNewTitle(e.target.value)}
+                maxLength={45}
+                required
+                className="w-full text-sm p-2 rounded-xl border border-pink-200 focus:outline-none focus:ring-1 focus:ring-pink-400 bg-transparent"
+              />
+              <div className="calendar-form-controls">
+                <label className="calendar-time-label text-xs font-semibold text-muted-foreground flex items-center gap-1">
+                  ⏰ Hora:
+                  <input
+                    type="time"
+                    value={newTime}
+                    onChange={(e) => setNewTime(e.target.value)}
+                    className="calendar-time-input text-xs p-1.5 rounded-lg border border-pink-200 focus:outline-none focus:ring-1 focus:ring-pink-400 bg-transparent ml-1"
+                  />
+                </label>
+                <Button type="submit" size="sm" className="calendar-save-button text-xs h-8 px-4 bg-pink-500 hover:bg-pink-600 text-white rounded-xl">
+                  Guardar cita ♡
+                </Button>
+              </div>
+            </form>
+          )}
+
+          {selectedDateStr === anniversaryDateStr && (
+            <p className="text-pink-600 font-semibold mb-2 text-sm">
+              ❤️ ¡Nuestro Aniversario Especial!
+            </p>
+          )}
+
+          {selectedCustomDates.length > 0 && (
+            <ul className="space-y-1.5 my-2">
+              {selectedCustomDates.map((cd) => (
+                <li key={cd.id} className="text-pink-800 dark:text-pink-200 flex items-center justify-between gap-2 bg-pink-100/70 dark:bg-pink-950/60 p-2 px-3 rounded-xl text-xs font-medium">
+                  <span className="flex items-center gap-1.5">
+                    <span className="text-pink-500 text-xs">♥</span>
+                    <span>{cd.title}</span>
+                    {cd.time && <span className="text-[11px] text-pink-500 font-semibold ml-1">({cd.time})</span>}
+                  </span>
+                  <button
+                    onClick={() => handleDeleteCustomDate(cd.id)}
+                    className="text-pink-400 hover:text-pink-600 text-xs p-1"
+                    aria-label="Borrar fecha"
+                  >
+                    ✕
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+
+          {selectedMemories.length > 0 && (
+            <ul className="space-y-1.5 my-2">
+              {selectedMemories.map((m) => (
+                <li key={m.id} className="text-muted-foreground flex items-center gap-1.5 text-xs">
+                  <span className="text-pink-500 text-xs">📸</span>
+                  <span>{m.title}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+
+          {selectedCustomDates.length === 0 && selectedMemories.length === 0 && selectedDateStr !== anniversaryDateStr && !isAddingDate && (
+            <p className="text-muted-foreground italic text-xs">Sin eventos guardados en esta fecha.</p>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function LoveModal({
+  isOpen,
+  onClose,
+  memories,
+}: {
+  isOpen: boolean;
+  onClose: () => void;
+  memories: Memory[];
+}) {
+  if (!isOpen) return null;
+
+  return (
+    <div
+      className="fixed inset-0 z-50 bg-black/50 backdrop-blur-md flex items-center justify-center p-4 animate-in fade-in duration-200"
+      onClick={onClose}
+    >
+      <div
+        className="bg-white/95 dark:bg-card/95 backdrop-blur border border-pink-200/80 rounded-3xl p-6 pt-10 sm:p-8 sm:pt-12 shadow-2xl max-w-md md:max-w-lg w-full max-h-[92vh] overflow-y-auto text-center relative"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <button
+          onClick={onClose}
+          className="absolute top-3.5 right-3.5 z-20 p-1.5 rounded-full bg-pink-100/80 hover:bg-pink-200 text-pink-700 transition-colors border border-pink-200/80 shadow-xs"
+          aria-label="Cerrar"
+        >
+          <X size={18} />
+        </button>
+
+        <AnniversaryBanner />
+
+        <LoveCalendar memories={memories} />
+      </div>
+    </div>
+  );
+}
+
+function FloatingLoveBubble({ onClick }: { onClick: () => void }) {
+  return (
+    <button
+      onClick={() => {
+        if (Capacitor.isNativePlatform()) {
+          Haptics.impact({ style: ImpactStyle.Medium }).catch(() => {});
+        }
+        onClick();
+      }}
+      className="fixed right-4 bottom-20 z-40 bg-gradient-to-tr from-pink-400 via-pink-500 to-rose-400 text-white p-3.5 rounded-full shadow-lg border-2 border-white hover:scale-110 active:scale-95 transition-all duration-200 flex items-center justify-center shadow-pink-300/60"
+      aria-label="Abrir detalles de nuestra historia"
+    >
+      <Heart className="w-6 h-6 fill-pink-100 text-white animate-pulse" />
+      <span className="sr-only">Ver historia y calendario</span>
+    </button>
+  );
+}
+
 export function Timeline() {
   const [local, setLocal] = useState<Memory[]>([]);
   const [adding, setAdding] = useState(false);
+  const [isModalOpen, setIsModalOpen] = useState(false);
   const [progress, setProgress] = useState(0);
   const [supabaseError, setSupabaseError] = useState<string>();
-  const [spotifyToken, setSpotifyToken] = useState<string | null>(null);
+  const [spotifyToken, setSpotifyToken] = useState<string | null>(() => {
+    if (typeof window !== "undefined") {
+      return localStorage.getItem("spotify_access_token");
+    }
+    return null;
+  });
   const [spotifyPlayer, setSpotifyPlayer] = useState<any>(null);
   const [spotifyDeviceId, setSpotifyDeviceId] = useState<string | null>(null);
   const [spotifyError, setSpotifyError] = useState<string | null>(null);
@@ -515,18 +1218,25 @@ export function Timeline() {
       const code = getSpotifyCodeFromUrl();
       if (!code) return;
 
-      const codeVerifier = sessionStorage.getItem("spotify_code_verifier");
+      console.log("[Spotify] Web callback code found:", code);
+      const codeVerifier = localStorage.getItem("spotify_code_verifier");
       if (!codeVerifier) {
-        console.error("No code verifier found in sessionStorage.");
+        console.error("[Spotify] No code verifier found in localStorage.");
+        setSpotifyError("No se encontró la clave de verificación de Spotify. Intenta de nuevo.");
         return;
       }
 
       const redirectUri = SPOTIFY_REDIRECT_URI;
       const token = await exchangeCodeForToken(code, codeVerifier, redirectUri);
       if (!cancelled && token) {
+        console.log("[Spotify] Access token received via web callback.");
         setSpotifyToken(token);
-        sessionStorage.removeItem("spotify_code_verifier");
+        localStorage.setItem("spotify_access_token", token);
+        localStorage.removeItem("spotify_code_verifier");
         window.history.replaceState({}, document.title, window.location.pathname);
+      } else if (!cancelled) {
+        console.error("[Spotify] Failed to exchange code for token.");
+        setSpotifyError("Error al obtener el token de Spotify. Intenta de nuevo.");
       }
     };
 
@@ -536,33 +1246,87 @@ export function Timeline() {
     };
   }, []);
 
-  // Handle Spotify OAuth deep link redirect (Android)
+  // Handle Spotify OAuth deep link redirect (Android Cold & Warm launch)
   useEffect(() => {
-    const sub = App.addListener("appUrlOpen", (data: any) => {
-      const url = data.url;
+    let handle: any = null;
+
+    const processDeepLinkUrl = async (url: string) => {
       if (!url) return;
+      console.log("[Spotify] Deep link received:", url);
 
-      // Parse the authorization code from the deep link URL
-      const urlObj = new URL(url);
-      const code = urlObj.searchParams.get("code");
+      if (!url.includes("code=")) return;
 
-      if (!code) return;
+      // Close InAppBrowser/CustomTab if open
+      if (Capacitor.isNativePlatform()) {
+        try {
+          await Browser.close();
+        } catch {
+          // ignore if already closed
+        }
+      }
 
-      const codeVerifier = sessionStorage.getItem("spotify_code_verifier");
-      if (!codeVerifier) {
-        console.error("No code verifier found in sessionStorage.");
+      let code: string | null = null;
+      try {
+        const urlObj = new URL(url);
+        code = urlObj.searchParams.get("code");
+      } catch {
+        const match = url.match(/[?&]code=([^&]+)/);
+        code = match ? decodeURIComponent(match[1]) : null;
+      }
+
+      if (!code) {
+        console.error("[Spotify] Could not extract code from deep link URL:", url);
         return;
       }
 
-      exchangeCodeForToken(code, codeVerifier, SPOTIFY_REDIRECT_URI).then((token) => {
-        if (token) {
-          setSpotifyToken(token);
-          sessionStorage.removeItem("spotify_code_verifier");
+      console.log("[Spotify] Extracted code from deep link:", code);
+      const codeVerifier = localStorage.getItem("spotify_code_verifier");
+      if (!codeVerifier) {
+        console.error("[Spotify] No code verifier found in localStorage.");
+        setSpotifyError("Error de verificación: No se encontró el verificador OAuth.");
+        return;
+      }
+
+      console.log("[Spotify] Exchanging authorization code for token...");
+      setSpotifyError(null);
+      const token = await exchangeCodeForToken(code, codeVerifier, SPOTIFY_REDIRECT_URI);
+      if (token) {
+        console.log("[Spotify] Access token obtained successfully!");
+        setSpotifyToken(token);
+        localStorage.setItem("spotify_access_token", token);
+        localStorage.removeItem("spotify_code_verifier");
+      } else {
+        console.error("[Spotify] Token exchange failed.");
+        setSpotifyError("Error al conectar con Spotify. Por favor reintenta.");
+      }
+    };
+
+    const setupDeepLinks = async () => {
+      // 1. Check cold launch URL
+      try {
+        const launchUrl = await App.getLaunchUrl();
+        if (launchUrl?.url) {
+          await processDeepLinkUrl(launchUrl.url);
+        }
+      } catch (err) {
+        console.error("[Spotify] Error getting launch URL:", err);
+      }
+
+      // 2. Listen for warm launch / running app deep link
+      handle = await App.addListener("appUrlOpen", (data: any) => {
+        if (data?.url) {
+          processDeepLinkUrl(data.url);
         }
       });
-    });
+    };
 
-    return () => sub.remove();
+    setupDeepLinks();
+
+    return () => {
+      if (handle) {
+        handle.remove();
+      }
+    };
   }, []);
 
   // Load Spotify Web Playback SDK and create player
@@ -599,58 +1363,44 @@ export function Timeline() {
       });
       player.addListener("authentication_error", ({ message }: { message: string }) => {
         console.error("Spotify authentication error:", message);
-        setSpotifyError("Error de autenticación de Spotify.");
+        setSpotifyError("Error de autenticación. Por favor vuelve a conectar Spotify.");
+        setSpotifyToken(null);
+        localStorage.removeItem("spotify_access_token");
       });
       player.addListener("account_error", ({ message }: { message: string }) => {
         console.error("Spotify account error:", message);
-        setSpotifyError("Error de cuenta de Spotify.");
+        setSpotifyError("Se requiere una cuenta de Spotify Premium para reproducir música en la app.");
       });
       player.addListener("playback_error", ({ message }: { message: string }) => {
         console.error("Spotify playback error:", message);
       });
 
-      player.addListener("ready", async ({ device_id }: {device_id: string}) => {
+      player.addListener("ready", async ({ device_id }: { device_id: string }) => {
         setSpotifyPlayer(player);
         setSpotifyDeviceId(device_id);
 
-        await fetch("https://api.spotify.com/v1/me/player", {
-          method: "PUT",
-          headers: {
-            Authorization: `Bearer ${spotifyToken}`,
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({
-            device_ids: [device_id],
-            play: false,
-          }),
-        });
-        if (sdkTimeoutRef.current) clearTimeout(sdkTimeoutRef.current);
+        try {
+          await fetch("https://api.spotify.com/v1/me/player", {
+            method: "PUT",
+            headers: {
+              Authorization: `Bearer ${spotifyToken}`,
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify({
+              device_ids: [device_id],
+              play: false,
+            }),
+          });
+        } catch (err) {
+          console.error("Error setting active device:", err);
+        }
 
+        if (sdkTimeoutRef.current) clearTimeout(sdkTimeoutRef.current);
         console.log("Spotify device ready:", device_id);
       });
-      /*
-      player.addListener("ready", ({ device_id }: { device_id: string }) => {
-        setSpotifyPlayer(player);
-        setSpotifyDeviceId(device_id);
-        setSpotifyError(null);
-        if (sdkTimeoutRef.current) clearTimeout(sdkTimeoutRef.current);
-        
-      });
-      */
+
       player.addListener("not_ready", ({ device_id }: { device_id: string }) => {
         console.log("Spotify device not ready:", device_id);
-      });
-
-      player.addListener("account_error", (e: any) => {
-        console.error("ACCOUNT", e);
-      });
-
-      player.addListener("authentication_error", (e: any) => {
-        console.error("AUTH", e);
-      });
-
-      player.addListener("playback_error", (e: any) => {
-        console.error("PLAYBACK", e);
       });
 
       player.connect();
@@ -675,41 +1425,187 @@ export function Timeline() {
     };
   }, [spotifyToken]);
 
-  const togglePlay = async (trackUri: string | null) => {
-    if (!trackUri || !spotifyToken || !spotifyDeviceId) return;
+  const togglePlay = async (trackUri: string | null, musicUrl?: string) => {
+    if (!trackUri) return;
 
-    // If the same track is already playing, pause it; otherwise play it
-    if (currentTrackUri === trackUri) {
-      try {
-        await fetch(`https://api.spotify.com/v1/me/player/pause?device_id=${encodeURIComponent(spotifyDeviceId)}`, {
-          method: "PUT",
-          headers: {
-            Authorization: `Bearer ${spotifyToken}`,
-          },
-        });
-        setCurrentTrackUri(null);
-      } catch (error) {
-        console.error("Spotify pause error:", error);
-      }
-    } else {
-      try {
-        setCurrentTrackUri(trackUri);
-        await fetch(`https://api.spotify.com/v1/me/player/play?device_id=${encodeURIComponent(spotifyDeviceId)}`, {
-          method: "PUT",
-          headers: {
-            Authorization: `Bearer ${spotifyToken}`,
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({ uris: [trackUri] }),
-        });
-      } catch (error) {
-        console.error("Spotify play error:", error);
+    // If Spotify Web Playback SDK is connected and has device_id, try Web Playback API
+    if (spotifyToken && spotifyDeviceId) {
+      if (currentTrackUri === trackUri) {
+        try {
+          const res = await fetch(`https://api.spotify.com/v1/me/player/pause?device_id=${encodeURIComponent(spotifyDeviceId)}`, {
+            method: "PUT",
+            headers: {
+              Authorization: `Bearer ${spotifyToken}`,
+            },
+          });
+          if (res.status === 401) {
+            setSpotifyToken(null);
+            localStorage.removeItem("spotify_access_token");
+            setSpotifyError("Sesión de Spotify expirada. Reconecta tu cuenta.");
+            return;
+          }
+          setCurrentTrackUri(null);
+        } catch (error) {
+          console.error("Spotify pause error:", error);
+        }
+      } else {
+        try {
+          setCurrentTrackUri(trackUri);
+          const res = await fetch(`https://api.spotify.com/v1/me/player/play?device_id=${encodeURIComponent(spotifyDeviceId)}`, {
+            method: "PUT",
+            headers: {
+              Authorization: `Bearer ${spotifyToken}`,
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify({ uris: [trackUri] }),
+          });
+          if (res.status === 401) {
+            setSpotifyToken(null);
+            localStorage.removeItem("spotify_access_token");
+            setSpotifyError("Sesión de Spotify expirada. Reconecta tu cuenta.");
+          }
+        } catch (error) {
+          console.error("Spotify play error:", error);
+        }
       }
     }
   };
 
+  // Helper function to send Android native notifications
+  const sendNativeNotification = async (title: string, body?: string) => {
+    if (Capacitor.isNativePlatform()) {
+      try {
+        const perm = await LocalNotifications.checkPermissions();
+        if (perm.display !== "granted") {
+          await LocalNotifications.requestPermissions();
+        }
+        await LocalNotifications.schedule({
+          notifications: [
+            {
+              title,
+              body: body || "Entra a la app para ver el nuevo recuerdo ♡",
+              id: Math.floor(Math.random() * 100000),
+              schedule: { at: new Date(Date.now() + 200) },
+            },
+          ],
+        });
+      } catch (err) {
+        console.error("[Notifications] Error triggering notification:", err);
+      }
+    }
+  };
+
+  // Helper to check for new memories and trigger notifications
+  const checkForNewMemories = async () => {
+    try {
+      const rows = await fetchMemories();
+      const freshMemories = rows.map(toMemory);
+      setLocal((prev) => {
+        const existingIds = new Set(prev.map((m) => m.id));
+        const newlyAdded = freshMemories.filter((m) => !existingIds.has(m.id));
+        if (newlyAdded.length > 0) {
+          newlyAdded.forEach((m) => {
+            sendNativeNotification("❤️ ¡Nuevo recuerdo añadido!", `"${m.title}"`);
+          });
+          return freshMemories;
+        }
+        return prev;
+      });
+    } catch (err) {
+      console.error("[Sync] Error checking for new memories:", err);
+    }
+  };
+
+  const checkForCalendarReminders = async () => {
+    if (!Capacitor.isNativePlatform()) return;
+
+    let dates = readLocalCalendarDates();
+    try {
+      const sharedDates = await fetchSpecialDates();
+      const sharedItems: CustomDateItem[] = sharedDates.map((date) => ({
+        id: date.id,
+        date: date.date,
+        title: date.title,
+        ...(date.time ? { time: date.time } : {}),
+      }));
+      dates = [...sharedItems, ...dates];
+    } catch (error) {
+      console.error("[Reminder] Could not load shared calendar dates:", error);
+    }
+
+    const uniqueDates = new Map<string, CustomDateItem>();
+    for (const date of dates) {
+      const eventKey = `${date.date}|${date.title}|${date.time ?? "20:00"}`;
+      if (!uniqueDates.has(eventKey)) uniqueDates.set(eventKey, date);
+    }
+    const isAndroid = Capacitor.getPlatform() === "android";
+    const workerSyncQueued = isAndroid
+      ? await requestAndroidCalendarReminderSync()
+      : false;
+    const datesToSchedule = [...uniqueDates.values()].filter(
+      (date) => !isAndroid || !workerSyncQueued || date.id.startsWith("local-"),
+    );
+    await Promise.all(datesToSchedule.map(scheduleReminderNotification));
+  };
+
+  // Request notification permissions on Android startup
+  useEffect(() => {
+    if (Capacitor.isNativePlatform()) {
+      void ensureLocalNotificationPermission().catch((error) => {
+        console.error("[Reminder] Could not request notification permission:", error);
+      });
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!Capacitor.isNativePlatform()) return;
+
+    let unsubscribe: (() => void) | undefined;
+    try {
+      unsubscribe = subscribeToSpecialDates(
+        (date) => {
+          void scheduleReminderNotification({
+            id: date.id,
+            date: date.date,
+            title: date.title,
+            ...(date.time ? { time: date.time } : {}),
+          });
+        },
+        (id) => {
+          void cancelReminderNotification(id);
+        },
+      );
+    } catch (error) {
+      console.error("[Reminder] Could not subscribe to shared calendar dates:", error);
+    }
+
+    void checkForCalendarReminders();
+    return () => unsubscribe?.();
+  }, []);
+
+  // Sync automatically when app returns to foreground/resumes
+  useEffect(() => {
+    let handle: any = null;
+    const setupAppStateListener = async () => {
+      handle = await App.addListener("appStateChange", (state: any) => {
+        if (state.isActive) {
+          console.log("[Sync] App resumed - checking for new memories...");
+          checkForNewMemories();
+          checkForCalendarReminders();
+        }
+      });
+    };
+    setupAppStateListener();
+    return () => {
+      if (handle) handle.remove();
+    };
+  }, []);
+
+  // Fetch memories, 10s auto-poll fallback, & subscribe to real-time additions
   useEffect(() => {
     let cancelled = false;
+
+    // Initial fetch
     fetchMemories()
       .then((rows) => {
         if (!cancelled) setLocal(rows.map(toMemory));
@@ -721,8 +1617,29 @@ export function Timeline() {
           );
         }
       });
+
+    // 10-second automatic background poll
+    const interval = setInterval(() => {
+      if (!cancelled) {
+        checkForNewMemories();
+      }
+    }, 10000);
+
+    // Supabase Realtime WebSocket subscription
+    const unsubscribe = subscribeToNewMemories((newRow) => {
+      if (cancelled) return;
+      const newMem = toMemory(newRow);
+      setLocal((prev) => {
+        if (prev.some((m) => m.id === newMem.id)) return prev;
+        sendNativeNotification("❤️ ¡Nuevo recuerdo añadido!", `"${newMem.title}"`);
+        return [...prev, newMem];
+      });
+    });
+
     return () => {
       cancelled = true;
+      clearInterval(interval);
+      unsubscribe();
     };
   }, []);
 
@@ -774,7 +1691,7 @@ export function Timeline() {
                   }
                   onPlayMusic={
                     m.music_url
-                      ? () => togglePlay(trackUriFromMemory(m.music_url))
+                      ? (uri, url) => togglePlay(uri, url ?? m.music_url)
                       : undefined
                   }
                   isPlaying={currentTrackUri === trackUriFromMemory(m.music_url)}
@@ -818,10 +1735,22 @@ export function Timeline() {
           <Button
             variant="outline"
             onClick={async () => {
-              const codeVerifier = generateCodeVerifier();
-              sessionStorage.setItem("spotify_code_verifier", codeVerifier);
-              const codeChallenge = await generateCodeChallenge(codeVerifier);
-              window.location.href = getSpotifyAuthUrl(SPOTIFY_REDIRECT_URI, codeChallenge);
+              try {
+                setSpotifyError(null);
+                const codeVerifier = generateCodeVerifier();
+                localStorage.setItem("spotify_code_verifier", codeVerifier);
+                const codeChallenge = await generateCodeChallenge(codeVerifier);
+                const authUrl = getSpotifyAuthUrl(SPOTIFY_REDIRECT_URI, codeChallenge);
+                console.log("[Spotify] Opening Auth URL:", authUrl);
+                if (Capacitor.isNativePlatform()) {
+                  await Browser.open({ url: authUrl });
+                } else {
+                  window.location.href = authUrl;
+                }
+              } catch (err) {
+                console.error("[Spotify] Error initiating Spotify connect:", err);
+                setSpotifyError("Error al abrir Spotify. Intenta de nuevo.");
+              }
             }}
             className="spotify-connect-btn"
           >
@@ -843,7 +1772,9 @@ export function Timeline() {
             variant="outline"
             onClick={() => {
               setSpotifyError(null);
-              window.location.reload();
+              setSpotifyToken(null);
+              localStorage.removeItem("spotify_access_token");
+              localStorage.removeItem("spotify_code_verifier");
             }}
             className="spotify-connect-btn"
           >
@@ -861,8 +1792,26 @@ export function Timeline() {
         <div className="spotify-ready">
           <span className="spotify-dot" aria-hidden="true">●</span>
           <span className="spotify-ready-text">Spotify conectado</span>
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => {
+              setSpotifyToken(null);
+              setSpotifyDeviceId(null);
+              localStorage.removeItem("spotify_access_token");
+              if (spotifyPlayer) {
+                spotifyPlayer.disconnect();
+              }
+            }}
+            className="spotify-disconnect-btn text-xs ml-2 opacity-70 hover:opacity-100"
+          >
+            Desconectar
+          </Button>
         </div>
       )}
+
+      <FloatingLoveBubble onClick={() => setIsModalOpen(true)} />
+      <LoveModal isOpen={isModalOpen} onClose={() => setIsModalOpen(false)} memories={all} />
 
     </section>
   );
