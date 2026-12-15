@@ -213,3 +213,369 @@ export function subscribeToSpecialDates(
     c.removeChannel(channel);
   };
 }
+
+export type ReactionRecord = Record<string, Record<string, number>>; // memoryId -> { "❤️": 2, "🥰": 1 }
+
+export async function fetchReactions(): Promise<ReactionRecord> {
+  try {
+    const { data, error } = await getClient()
+      .from("memory_reactions")
+      .select("*");
+
+    if (!error && data) {
+      const result: ReactionRecord = {};
+      for (const row of data) {
+        const memId = row.memory_id;
+        const emoji = row.emoji;
+        if (!result[memId]) result[memId] = {};
+        result[memId][emoji] = (result[memId][emoji] || 0) + 1;
+      }
+      return result;
+    }
+  } catch {
+    // ignore
+  }
+
+  if (typeof window !== "undefined") {
+    try {
+      const saved = localStorage.getItem("all_love_reactions");
+      return saved ? JSON.parse(saved) : {};
+    } catch {
+      return {};
+    }
+  }
+  return {};
+}
+
+export async function addReaction(memoryId: string, emoji: string): Promise<void> {
+  try {
+    await getClient().from("memory_reactions").insert({
+      memory_id: memoryId,
+      emoji: emoji,
+    });
+  } catch {
+    // ignore
+  }
+
+  if (typeof window !== "undefined") {
+    try {
+      const saved = localStorage.getItem("all_love_reactions");
+      const all: ReactionRecord = saved ? JSON.parse(saved) : {};
+      if (!all[memoryId]) all[memoryId] = {};
+      all[memoryId][emoji] = (all[memoryId][emoji] || 0) + 1;
+      localStorage.setItem("all_love_reactions", JSON.stringify(all));
+    } catch {
+      // ignore
+    }
+  }
+}
+
+export async function deleteReactions(memoryId: string): Promise<void> {
+  const { error } = await getClient()
+    .from("memory_reactions")
+    .delete()
+    .eq("memory_id", memoryId);
+
+  if (error) {
+    console.error("[Supabase] Error deleting reactions for memory:", error.message);
+  } else {
+    console.log("[Supabase] Successfully deleted reactions for memory:", memoryId);
+  }
+
+  if (typeof window !== "undefined") {
+    try {
+      localStorage.removeItem(`love_react_${memoryId}`);
+      const saved = localStorage.getItem("all_love_reactions");
+      if (saved) {
+        const all: ReactionRecord = JSON.parse(saved);
+        delete all[memoryId];
+        localStorage.setItem("all_love_reactions", JSON.stringify(all));
+      }
+    } catch {}
+  }
+}
+
+let reactionChannelSequence = 0;
+
+export function subscribeToReactions(
+  onNewReaction: (memoryId: string, emoji: string) => void,
+  onDeletedReactions?: (memoryId: string) => void,
+) {
+  const c = getClient();
+  const channel = c
+    .channel(`realtime_reactions_${reactionChannelSequence++}`)
+    .on(
+      "postgres_changes",
+      { event: "INSERT", schema: "public", table: "memory_reactions" },
+      (payload) => {
+        if (payload.new && payload.new.memory_id && payload.new.emoji) {
+          onNewReaction(payload.new.memory_id, payload.new.emoji);
+        }
+      }
+    )
+    .on(
+      "postgres_changes",
+      { event: "DELETE", schema: "public", table: "memory_reactions" },
+      (payload) => {
+        const memId = payload.old?.["memory_id"];
+        if (typeof memId === "string") {
+          onDeletedReactions?.(memId);
+        }
+      }
+    )
+    .subscribe();
+
+  return () => {
+    c.removeChannel(channel);
+  };
+}
+
+// ── Bucket List ──
+export type BucketRow = {
+  id: string;
+  title: string;
+  category: string;
+  done: boolean;
+  created_at?: string;
+};
+
+export async function fetchBucketList(): Promise<BucketRow[]> {
+  try {
+    const { data, error } = await getClient()
+      .from("bucket_list")
+      .select("*")
+      .order("created_at", { ascending: true });
+
+    if (!error && data && data.length > 0) {
+      return data as BucketRow[];
+    }
+  } catch {}
+
+  if (typeof window !== "undefined") {
+    try {
+      const saved = localStorage.getItem("love_bucket_list");
+      return saved ? JSON.parse(saved) : [];
+    } catch {
+      return [];
+    }
+  }
+  return [];
+}
+
+export async function insertBucketItem(title: string, category: string): Promise<BucketRow> {
+  const localRow: BucketRow = {
+    id: Date.now().toString(),
+    title,
+    category,
+    done: false,
+  };
+
+  try {
+    const { data, error } = await getClient()
+      .from("bucket_list")
+      .insert({ title, category, done: false })
+      .select()
+      .single();
+
+    if (!error && data) {
+      return data as BucketRow;
+    }
+  } catch {}
+
+  return localRow;
+}
+
+export async function toggleBucketItem(id: string, done: boolean): Promise<void> {
+  try {
+    await getClient().from("bucket_list").update({ done }).eq("id", id);
+  } catch {}
+}
+
+export async function deleteBucketItem(id: string): Promise<void> {
+  try {
+    await getClient().from("bucket_list").delete().eq("id", id);
+  } catch {}
+}
+
+let bucketChannelSeq = 0;
+export function subscribeToBucketList(
+  onNewItem: (item: BucketRow) => void,
+  onUpdatedItem: (item: BucketRow) => void,
+  onDeletedItem: (id: string) => void,
+) {
+  const c = getClient();
+  const channel = c
+    .channel(`realtime_bucket_${bucketChannelSeq++}`)
+    .on("postgres_changes", { event: "INSERT", schema: "public", table: "bucket_list" }, (payload) => {
+      if (payload.new) onNewItem(payload.new as BucketRow);
+    })
+    .on("postgres_changes", { event: "UPDATE", schema: "public", table: "bucket_list" }, (payload) => {
+      if (payload.new) onUpdatedItem(payload.new as BucketRow);
+    })
+    .on("postgres_changes", { event: "DELETE", schema: "public", table: "bucket_list" }, (payload) => {
+      const oldId = payload.old?.["id"];
+      if (typeof oldId === "string") onDeletedItem(oldId);
+    })
+    .subscribe();
+
+  return () => { c.removeChannel(channel); };
+}
+
+// ── Recipes ──
+export type RecipeRow = {
+  id: string;
+  name: string;
+  category: string;
+  notes?: string | null;
+  created_at?: string;
+};
+
+export async function fetchRecipes(): Promise<RecipeRow[]> {
+  try {
+    const { data, error } = await getClient()
+      .from("recipes")
+      .select("*")
+      .order("created_at", { ascending: true });
+
+    if (!error && data && data.length > 0) return data as RecipeRow[];
+  } catch {}
+
+  if (typeof window !== "undefined") {
+    try {
+      const saved = localStorage.getItem("love_recipes");
+      return saved ? JSON.parse(saved) : [];
+    } catch { return []; }
+  }
+  return [];
+}
+
+export async function insertRecipe(name: string, category: string, notes?: string): Promise<RecipeRow> {
+  const localRow: RecipeRow = {
+    id: Date.now().toString(),
+    name,
+    category,
+    notes,
+  };
+
+  try {
+    const { data, error } = await getClient()
+      .from("recipes")
+      .insert({ name, category, notes })
+      .select()
+      .single();
+
+    if (!error && data) return data as RecipeRow;
+  } catch {}
+
+  return localRow;
+}
+
+export async function deleteRecipe(id: string): Promise<void> {
+  try {
+    await getClient().from("recipes").delete().eq("id", id);
+  } catch {}
+}
+
+let recipeChannelSeq = 0;
+export function subscribeToRecipes(
+  onNewRecipe: (item: RecipeRow) => void,
+  onDeletedRecipe: (id: string) => void,
+) {
+  const c = getClient();
+  const channel = c
+    .channel(`realtime_recipes_${recipeChannelSeq++}`)
+    .on("postgres_changes", { event: "INSERT", schema: "public", table: "recipes" }, (payload) => {
+      if (payload.new) onNewRecipe(payload.new as RecipeRow);
+    })
+    .on("postgres_changes", { event: "DELETE", schema: "public", table: "recipes" }, (payload) => {
+      const oldId = payload.old?.["id"];
+      if (typeof oldId === "string") onDeletedRecipe(oldId);
+    })
+    .subscribe();
+
+  return () => { c.removeChannel(channel); };
+}
+
+// ── Watchlist ──
+export type WatchRow = {
+  id: string;
+  title: string;
+  watched: boolean;
+  rating?: number | null;
+  created_at?: string;
+};
+
+export async function fetchWatchlist(): Promise<WatchRow[]> {
+  try {
+    const { data, error } = await getClient()
+      .from("watchlist")
+      .select("*")
+      .order("created_at", { ascending: true });
+
+    if (!error && data && data.length > 0) return data as WatchRow[];
+  } catch {}
+
+  if (typeof window !== "undefined") {
+    try {
+      const saved = localStorage.getItem("love_watchlist");
+      return saved ? JSON.parse(saved) : [];
+    } catch { return []; }
+  }
+  return [];
+}
+
+export async function insertWatchItem(title: string): Promise<WatchRow> {
+  const localRow: WatchRow = {
+    id: Date.now().toString(),
+    title,
+    watched: false,
+  };
+
+  try {
+    const { data, error } = await getClient()
+      .from("watchlist")
+      .insert({ title, watched: false })
+      .select()
+      .single();
+
+    if (!error && data) return data as WatchRow;
+  } catch {}
+
+  return localRow;
+}
+
+export async function updateWatchItem(id: string, watched: boolean, rating?: number): Promise<void> {
+  try {
+    await getClient().from("watchlist").update({ watched, rating: rating ?? null }).eq("id", id);
+  } catch {}
+}
+
+export async function deleteWatchItem(id: string): Promise<void> {
+  try {
+    await getClient().from("watchlist").delete().eq("id", id);
+  } catch {}
+}
+
+let watchChannelSeq = 0;
+export function subscribeToWatchlist(
+  onNewItem: (item: WatchRow) => void,
+  onUpdatedItem: (item: WatchRow) => void,
+  onDeletedItem: (id: string) => void,
+) {
+  const c = getClient();
+  const channel = c
+    .channel(`realtime_watchlist_${watchChannelSeq++}`)
+    .on("postgres_changes", { event: "INSERT", schema: "public", table: "watchlist" }, (payload) => {
+      if (payload.new) onNewItem(payload.new as WatchRow);
+    })
+    .on("postgres_changes", { event: "UPDATE", schema: "public", table: "watchlist" }, (payload) => {
+      if (payload.new) onUpdatedItem(payload.new as WatchRow);
+    })
+    .on("postgres_changes", { event: "DELETE", schema: "public", table: "watchlist" }, (payload) => {
+      const oldId = payload.old?.["id"];
+      if (typeof oldId === "string") onDeletedItem(oldId);
+    })
+    .subscribe();
+
+  return () => { c.removeChannel(channel); };
+}

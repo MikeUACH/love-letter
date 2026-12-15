@@ -105,3 +105,90 @@ begin
   end if;
 end
 $$;
+
+-- Tabla para reacciones con emojis en tiempo real (estilo WhatsApp)
+create table if not exists public.memory_reactions (
+  id uuid primary key default gen_random_uuid(),
+  memory_id text not null,
+  emoji text not null,
+  created_at timestamptz not null default now()
+);
+
+create index if not exists memory_reactions_memory_id_idx on public.memory_reactions (memory_id);
+
+alter table public.memory_reactions enable row level security;
+grant all on public.memory_reactions to anon, authenticated;
+
+drop policy if exists "memory_reactions_select_public" on public.memory_reactions;
+create policy "memory_reactions_select_public"
+  on public.memory_reactions for select
+  using (true);
+
+drop policy if exists "memory_reactions_insert_public" on public.memory_reactions;
+create policy "memory_reactions_insert_public"
+  on public.memory_reactions for insert
+  with check (true);
+
+drop policy if exists "memory_reactions_delete_public" on public.memory_reactions;
+create policy "memory_reactions_delete_public"
+  on public.memory_reactions for delete
+  using (true);
+
+-- Tabla para Bucket List & Deseos
+create table if not exists public.bucket_list (
+  id uuid primary key default gen_random_uuid(),
+  title text not null,
+  category text not null default 'citas',
+  done boolean not null default false,
+  created_at timestamptz not null default now()
+);
+alter table public.bucket_list enable row level security;
+grant select, insert, update, delete on public.bucket_list to anon, authenticated;
+
+-- Tabla para Recetas Favoritas
+create table if not exists public.recipes (
+  id uuid primary key default gen_random_uuid(),
+  name text not null,
+  category text not null default 'cenas',
+  notes text,
+  created_at timestamptz not null default now()
+);
+alter table public.recipes enable row level security;
+grant select, insert, update, delete on public.recipes to anon, authenticated;
+
+-- Tabla para Lista de Pelis & Series
+create table if not exists public.watchlist (
+  id uuid primary key default gen_random_uuid(),
+  title text not null,
+  watched boolean not null default false,
+  rating integer,
+  created_at timestamptz not null default now()
+);
+alter table public.watchlist enable row level security;
+grant select, insert, update, delete on public.watchlist to anon, authenticated;
+
+-- Habilitar Políticas públicas y Realtime
+do $$
+begin
+  if not exists (select 1 from pg_policies where tablename = 'bucket_list' and policyname = 'bucket_list_public') then
+    create policy bucket_list_public on public.bucket_list for all using (true) with check (true);
+  end if;
+  if not exists (select 1 from pg_publication_tables where pubname = 'supabase_realtime' and tablename = 'bucket_list') then
+    alter publication supabase_realtime add table public.bucket_list;
+  end if;
+
+  if not exists (select 1 from pg_policies where tablename = 'recipes' and policyname = 'recipes_public') then
+    create policy recipes_public on public.recipes for all using (true) with check (true);
+  end if;
+  if not exists (select 1 from pg_publication_tables where pubname = 'supabase_realtime' and tablename = 'recipes') then
+    alter publication supabase_realtime add table public.recipes;
+  end if;
+
+  if not exists (select 1 from pg_policies where tablename = 'watchlist' and policyname = 'watchlist_public') then
+    create policy watchlist_public on public.watchlist for all using (true) with check (true);
+  end if;
+  if not exists (select 1 from pg_publication_tables where pubname = 'supabase_realtime' and tablename = 'watchlist') then
+    alter publication supabase_realtime add table public.watchlist;
+  end if;
+end
+$$;

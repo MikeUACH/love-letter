@@ -5,7 +5,7 @@ import { Browser } from "@capacitor/browser";
 import { Capacitor, registerPlugin } from "@capacitor/core";
 import { LocalNotifications } from "@capacitor/local-notifications";
 import { Haptics, ImpactStyle } from "@capacitor/haptics";
-import { Camera, Heart, Music2, Pause, Play, Plus, X, Trash2 } from "lucide-react";
+import { Camera, Heart, Music2, Pause, Play, Plus, Smile, X, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { RelationshipPets } from "@/components/RelationshipPets";
 import {
@@ -24,7 +24,27 @@ import {
   insertSpecialDate,
   deleteSpecialDate,
   subscribeToSpecialDates,
+  fetchReactions,
+  addReaction,
+  deleteReactions,
+  subscribeToReactions,
+  fetchBucketList,
+  insertBucketItem,
+  toggleBucketItem,
+  deleteBucketItem,
+  subscribeToBucketList,
+  fetchRecipes,
+  insertRecipe,
+  deleteRecipe as deleteRecipeSupabase,
+  subscribeToRecipes,
+  fetchWatchlist,
+  insertWatchItem,
+  updateWatchItem,
+  deleteWatchItem,
+  subscribeToWatchlist,
   type MemoryRow,
+  type SpecialDateRow,
+  type ReactionRecord,
 } from "@/lib/supabase";
 
 // ── Spotify (Web Playback SDK) ──
@@ -224,6 +244,131 @@ function MusicPlayButton({
   );
 }
 
+function PullToRefreshIndicator({ refreshing, pullDistance }: { refreshing: boolean; pullDistance: number }) {
+  if (pullDistance <= 5 && !refreshing) return null;
+
+  return (
+    <div
+      className="fixed top-0 left-0 right-0 z-50 flex items-center justify-center bg-pink-100/95 dark:bg-pink-950/95 backdrop-blur-md text-pink-700 dark:text-pink-300 text-xs font-serif font-bold shadow-md transition-all duration-150 py-2.5"
+      style={{
+        transform: `translateY(${Math.min(pullDistance, 70)}px)`,
+        opacity: Math.min(pullDistance / 40, 1),
+      }}
+    >
+      <div className="flex items-center gap-2">
+        <span className={`inline-block ${refreshing ? "animate-spin" : ""}`}>♡</span>
+        <span>{refreshing ? "Actualizando nuestros recuerdos..." : "Suelta para actualizar ♡"}</span>
+      </div>
+    </div>
+  );
+}
+
+const EMOJI_OPTIONS = ["❤️", "🥰", "😂", "🔥", "🥹", "✨"];
+
+function ReactionPicker({
+  targetId,
+  onReact,
+  onRemoveReaction,
+  hasReactions,
+}: {
+  targetId: string;
+  onReact: (targetId: string, emoji: string) => void;
+  onRemoveReaction?: (targetId: string) => void;
+  hasReactions?: boolean;
+}) {
+  const [open, setOpen] = useState(false);
+
+  // When reactions exist, 😊 button is on the right side -> align popover to right-0 so it opens extending left!
+  // When no reactions exist, 😊 button is on the left side -> align popover to left-0 so it opens extending right!
+  const positionClass = hasReactions ? "right-0" : "left-0";
+
+  return (
+    <div className="relative inline-block shrink-0">
+      <button
+        type="button"
+        onClick={() => setOpen(!open)}
+        className="text-xs text-muted-foreground hover:text-pink-600 p-1.5 rounded-full hover:bg-pink-100/60 transition-colors flex items-center gap-1"
+        aria-label="Reaccionar con emoji"
+      >
+        <Smile size={16} />
+      </button>
+
+      {open && (
+        <div className={`absolute bottom-full mb-1.5 ${positionClass} z-50 bg-white/95 dark:bg-card/95 backdrop-blur border border-pink-200/90 rounded-full p-1 px-2 shadow-xl flex items-center gap-0.5 animate-in zoom-in-95 duration-150 max-w-[210px] overflow-x-auto whitespace-nowrap`}>
+          {EMOJI_OPTIONS.map((emoji) => (
+            <button
+              key={emoji}
+              type="button"
+              onClick={() => {
+                onReact(targetId, emoji);
+                setOpen(false);
+              }}
+              className="text-sm sm:text-base p-0.5 hover:scale-125 transition-transform active:scale-95 shrink-0"
+            >
+              {emoji}
+            </button>
+          ))}
+          {hasReactions && onRemoveReaction && (
+            <button
+              type="button"
+              onClick={() => {
+                onRemoveReaction(targetId);
+                setOpen(false);
+              }}
+              className="text-xs text-pink-400 hover:text-pink-600 p-0.5 hover:scale-110 transition-transform shrink-0 ml-0.5 border-l border-pink-200/60 pl-1"
+              aria-label="Quitar reacción"
+              title="Quitar todas las reacciones"
+            >
+              ✕
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ReactionPills({
+  reactions,
+  onReact,
+  onRemoveEmoji,
+  targetId,
+}: {
+  reactions: Record<string, number> | undefined;
+  onReact: (targetId: string, emoji: string) => void;
+  onRemoveEmoji?: (targetId: string, emoji: string) => void;
+  targetId: string;
+}) {
+  if (!reactions || Object.keys(reactions).length === 0) return null;
+
+  return (
+    <div className="flex flex-wrap gap-1 my-1">
+      {Object.entries(reactions).map(([emoji, count]) => {
+        if (count <= 0) return null;
+        return (
+          <button
+            key={emoji}
+            type="button"
+            onClick={() => {
+              if (onRemoveEmoji) {
+                onRemoveEmoji(targetId, emoji);
+              } else {
+                onReact(targetId, emoji);
+              }
+            }}
+            className="text-xs bg-pink-100/90 dark:bg-pink-950/90 border border-pink-200/80 rounded-full px-2 py-0.5 text-pink-700 dark:text-pink-300 font-bold hover:scale-105 transition-all flex items-center gap-1 shadow-2xs group relative"
+            title="Toca para quitar reacción"
+          >
+            <span>{emoji}</span>
+            <span className="text-[10px] font-extrabold">{count}</span>
+            <span className="text-[9px] text-pink-400 group-hover:inline hidden ml-0.5">✕</span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 function MemoryCard({
   memory,
   side,
@@ -231,6 +376,10 @@ function MemoryCard({
   onPlayMusic,
   trackInfo,
   isPlaying,
+  reactions,
+  onReact,
+  onRemoveReaction,
+  onRemoveEmoji,
 }: {
   memory: Memory;
   side: "left" | "right";
@@ -238,11 +387,16 @@ function MemoryCard({
   onPlayMusic?: ((trackUri: string | null, musicUrl?: string) => void) | undefined;
   trackInfo?: { title: string; artist: string } | null;
   isPlaying?: boolean;
+  reactions?: Record<string, number>;
+  onReact?: (targetId: string, emoji: string) => void;
+  onRemoveReaction?: (targetId: string) => void;
+  onRemoveEmoji?: (targetId: string, emoji: string) => void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const [visible, setVisible] = useState(false);
   const [tilt, setTilt] = useState({ x: 0, y: 0 });
   const [resolvedTrackInfo, setResolvedTrackInfo] = useState<{ title: string; artist: string } | null>(null);
+
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
@@ -269,6 +423,8 @@ function MemoryCard({
     });
     return () => { cancelled = true; };
   }, [memory.music_url, resolvedTrackInfo]);
+
+  const hasAnyReactions = reactions && Object.values(reactions).some((c) => c > 0);
 
   return (
     <div ref={ref} className={`memory-row ${side} ${visible ? "is-visible" : ""}`}>
@@ -303,6 +459,17 @@ function MemoryCard({
             onTogglePlay={() => onPlayMusic(trackUriFromMemory(memory.music_url!), memory.music_url!)}
           />
         )}
+        <div className="memory-reactions-footer flex items-center justify-between mt-3 pt-2.5 border-t border-pink-200/50 bg-white dark:bg-card rounded-b-xl px-1.5 relative z-10 w-full">
+          <ReactionPills targetId={memory.id} reactions={reactions} onReact={onReact || (() => {})} onRemoveEmoji={onRemoveEmoji} />
+          {onReact && (
+            <ReactionPicker
+              targetId={memory.id}
+              onReact={onReact}
+              onRemoveReaction={onRemoveReaction}
+              hasReactions={hasAnyReactions}
+            />
+          )}
+        </div>
         {onDelete && (
           <Button
             variant="ghost"
@@ -1121,14 +1288,507 @@ function LoveCalendar({ memories }: { memories: Memory[] }) {
   );
 }
 
+type BucketItem = {
+  id: string;
+  title: string;
+  category: "viajes" | "citas" | "aventuras";
+  done: boolean;
+};
+
+function BucketListSection() {
+  const [items, setItems] = useState<BucketItem[]>(() => {
+    if (typeof window !== "undefined") {
+      try {
+        const saved = localStorage.getItem("love_bucket_list");
+        return saved ? JSON.parse(saved) : [
+          { id: "1", title: "Ver el atardecer en la playa 🏖️", category: "viajes", done: false },
+          { id: "2", title: "Cita de sushi casero 🍕", category: "citas", done: false },
+          { id: "3", title: "Acampar bajo las estrellas 🌟", category: "aventuras", done: false },
+        ];
+      } catch {
+        return [];
+      }
+    }
+    return [];
+  });
+
+  const [title, setTitle] = useState("");
+  const [category, setCategory] = useState<"viajes" | "citas" | "aventuras">("citas");
+  const [activeTab, setActiveTab] = useState<"todas" | "viajes" | "citas" | "aventuras">("todas");
+
+  useEffect(() => {
+    let cancelled = false;
+    fetchBucketList().then((rows) => {
+      if (!cancelled && rows && rows.length > 0) {
+        setItems(rows.map((r) => ({ id: r.id, title: r.title, category: r.category as any, done: r.done })));
+      }
+    });
+
+    const unsubscribe = subscribeToBucketList(
+      (newItem) => {
+        if (cancelled) return;
+        setItems((prev) => {
+          if (prev.some((i) => i.id === newItem.id)) return prev;
+          return [...prev, { id: newItem.id, title: newItem.title, category: newItem.category as any, done: newItem.done }];
+        });
+      },
+      (updatedItem) => {
+        if (cancelled) return;
+        setItems((prev) => prev.map((i) => i.id === updatedItem.id ? { ...i, done: updatedItem.done } : i));
+      },
+      (deletedId) => {
+        if (cancelled) return;
+        setItems((prev) => prev.filter((i) => i.id !== deletedId));
+      }
+    );
+
+    return () => { cancelled = true; unsubscribe(); };
+  }, []);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem("love_bucket_list", JSON.stringify(items));
+    } catch {}
+  }, [items]);
+
+  const handleAdd = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!title.trim()) return;
+    const added = await insertBucketItem(title.trim(), category);
+    setItems((prev) => {
+      if (prev.some((i) => i.id === added.id)) return prev;
+      return [...prev, { id: added.id, title: added.title, category: added.category as any, done: added.done }];
+    });
+    setTitle("");
+  };
+
+  const toggleDone = (id: string) => {
+    if (Capacitor.isNativePlatform()) {
+      Haptics.impact({ style: ImpactStyle.Light }).catch(() => {});
+    }
+    setItems((prev) => prev.map((item) => {
+      if (item.id === id) {
+        const nextDone = !item.done;
+        toggleBucketItem(id, nextDone);
+        return { ...item, done: nextDone };
+      }
+      return item;
+    }));
+  };
+
+  const deleteItem = (id: string) => {
+    deleteBucketItem(id);
+    setItems((prev) => prev.filter((item) => item.id !== id));
+  };
+
+  const filtered = activeTab === "todas" ? items : items.filter((i) => i.category === activeTab);
+
+  return (
+    <div className="bucket-list mt-4 bg-pink-50/80 dark:bg-card/80 rounded-2xl p-4 border border-pink-200/80 shadow-sm text-left">
+      <div className="text-center mb-3">
+        <h4 className="font-serif font-bold text-base text-pink-600 dark:text-pink-400 flex items-center justify-center gap-1.5">
+          <span>✨</span> Nuestra Bucket List & Planes
+        </h4>
+        <p className="text-xs text-muted-foreground italic">Sueños y metas por cumplir juntos ♡</p>
+      </div>
+
+      <div className="flex gap-1 mb-3 overflow-x-auto pb-1 text-xs">
+        {(["todas", "citas", "viajes", "aventuras"] as const).map((cat) => (
+          <button
+            key={cat}
+            onClick={() => setActiveTab(cat)}
+            className={`px-2.5 py-1 rounded-full capitalize text-xs font-semibold transition-all ${
+              activeTab === cat
+                ? "bg-pink-500 text-white shadow-xs"
+                : "bg-white/80 text-muted-foreground hover:bg-pink-100"
+            }`}
+          >
+            {cat === "todas" ? "Todas ✨" : cat === "citas" ? "Citas 🍕" : cat === "viajes" ? "Viajes 🏖️" : "Aventuras 🌟"}
+          </button>
+        ))}
+      </div>
+
+      <form onSubmit={handleAdd} className="mb-3 space-y-2 bg-white/90 dark:bg-card p-2.5 rounded-xl border border-pink-200">
+        <input
+          type="text"
+          placeholder="Ej: Ir a un concierto juntas, Viajar a París..."
+          value={title}
+          onChange={(e) => setTitle(e.target.value)}
+          required
+          className="w-full text-xs p-2 rounded-lg border border-pink-200 focus:outline-none focus:ring-1 focus:ring-pink-400 bg-transparent"
+        />
+        <div className="flex items-center justify-between gap-2">
+          <select
+            value={category}
+            onChange={(e) => setCategory(e.target.value as any)}
+            className="text-xs p-1.5 rounded-lg border border-pink-200 bg-transparent"
+          >
+            <option value="citas">🍕 Citas</option>
+            <option value="viajes">🏖️ Viajes</option>
+            <option value="aventuras">🌟 Aventuras</option>
+          </select>
+          <Button type="submit" size="sm" className="text-xs h-7 px-3 bg-pink-500 hover:bg-pink-600 text-white rounded-lg">
+            + Añadir deseo ♡
+          </Button>
+        </div>
+      </form>
+
+      <ul className="space-y-1.5 max-h-52 overflow-y-auto pr-1">
+        {filtered.map((item) => (
+          <li
+            key={item.id}
+            className={`flex items-center justify-between p-2 rounded-xl text-xs transition-all ${
+              item.done
+                ? "bg-pink-100/50 line-through text-muted-foreground opacity-75"
+                : "bg-white/90 dark:bg-card border border-pink-100 text-foreground"
+            }`}
+          >
+            <label className="flex items-center gap-2 cursor-pointer flex-1 mr-2">
+              <input
+                type="checkbox"
+                checked={item.done}
+                onChange={() => toggleDone(item.id)}
+                className="accent-pink-500 rounded h-3.5 w-3.5"
+              />
+              <span className="font-medium">{item.title}</span>
+            </label>
+            <button
+              onClick={() => deleteItem(item.id)}
+              className="text-pink-400 hover:text-pink-600 p-0.5 text-xs"
+              aria-label="Borrar"
+            >
+              ✕
+            </button>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+type RecipeItem = {
+  id: string;
+  name: string;
+  category: "cenas" | "postres" | "desayunos";
+  notes?: string;
+};
+
+function RecipesSection() {
+  const [recipes, setRecipes] = useState<RecipeItem[]>(() => {
+    if (typeof window !== "undefined") {
+      try {
+        const saved = localStorage.getItem("love_recipes");
+        return saved ? JSON.parse(saved) : [
+          { id: "1", name: "Pasta Carbonara casera 🍝", category: "cenas", notes: "Extra queso parmesano" },
+          { id: "2", name: "Galletas de chispas de chocolate 🍰", category: "postres", notes: "15 min al horno a 180°C" },
+        ];
+      } catch {
+        return [];
+      }
+    }
+    return [];
+  });
+
+  const [name, setName] = useState("");
+  const [category, setCategory] = useState<"cenas" | "postres" | "desayunos">("cenas");
+  const [notes, setNotes] = useState("");
+
+  useEffect(() => {
+    let cancelled = false;
+    fetchRecipes().then((rows) => {
+      if (!cancelled && rows && rows.length > 0) {
+        setRecipes(rows.map((r) => ({ id: r.id, name: r.name, category: r.category as any, notes: r.notes ?? undefined })));
+      }
+    });
+
+    const unsubscribe = subscribeToRecipes(
+      (newRecipe) => {
+        if (cancelled) return;
+        setRecipes((prev) => {
+          if (prev.some((r) => r.id === newRecipe.id)) return prev;
+          return [...prev, { id: newRecipe.id, name: newRecipe.name, category: newRecipe.category as any, notes: newRecipe.notes ?? undefined }];
+        });
+      },
+      (deletedId) => {
+        if (cancelled) return;
+        setRecipes((prev) => prev.filter((r) => r.id !== deletedId));
+      }
+    );
+
+    return () => { cancelled = true; unsubscribe(); };
+  }, []);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem("love_recipes", JSON.stringify(recipes));
+    } catch {}
+  }, [recipes]);
+
+  const handleAdd = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!name.trim()) return;
+    const added = await insertRecipe(name.trim(), category, notes.trim() || undefined);
+    setRecipes((prev) => {
+      if (prev.some((r) => r.id === added.id)) return prev;
+      return [...prev, { id: added.id, name: added.name, category: added.category as any, notes: added.notes ?? undefined }];
+    });
+    setName("");
+    setNotes("");
+  };
+
+  const deleteRecipe = (id: string) => {
+    deleteRecipeSupabase(id);
+    setRecipes((prev) => prev.filter((r) => r.id !== id));
+  };
+
+  return (
+    <div className="recipes-section mt-4 bg-pink-50/80 dark:bg-card/80 rounded-2xl p-4 border border-pink-200/80 shadow-sm text-left">
+      <div className="text-center mb-3">
+        <h4 className="font-serif font-bold text-base text-pink-600 dark:text-pink-400 flex items-center justify-center gap-1.5">
+          <span>🍳</span> Nuestras Recetas Favoritas
+        </h4>
+        <p className="text-xs text-muted-foreground italic">Platos que nos encanta cocinar juntos ♡</p>
+      </div>
+
+      <form onSubmit={handleAdd} className="mb-3 space-y-2 bg-white/90 dark:bg-card p-2.5 rounded-xl border border-pink-200">
+        <input
+          type="text"
+          placeholder="Nombre de la receta / plato..."
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          required
+          className="w-full text-xs p-2 rounded-lg border border-pink-200 focus:outline-none focus:ring-1 focus:ring-pink-400 bg-transparent"
+        />
+        <input
+          type="text"
+          placeholder="Notas / Ingredientes secretos (opcional)..."
+          value={notes}
+          onChange={(e) => setNotes(e.target.value)}
+          className="w-full text-xs p-1.5 rounded-lg border border-pink-200 focus:outline-none focus:ring-1 focus:ring-pink-400 bg-transparent"
+        />
+        <div className="flex items-center justify-between gap-2">
+          <select
+            value={category}
+            onChange={(e) => setCategory(e.target.value as any)}
+            className="text-xs p-1.5 rounded-lg border border-pink-200 bg-transparent"
+          >
+            <option value="cenas">🍝 Cenas</option>
+            <option value="postres">🍰 Postres</option>
+            <option value="desayunos">🥞 Desayunos</option>
+          </select>
+          <Button type="submit" size="sm" className="text-xs h-7 px-3 bg-pink-500 hover:bg-pink-600 text-white rounded-lg">
+            + Añadir receta ♡
+          </Button>
+        </div>
+      </form>
+
+      <ul className="space-y-1.5 max-h-52 overflow-y-auto pr-1">
+        {recipes.map((r) => (
+          <li key={r.id} className="p-2 bg-white/90 dark:bg-card rounded-xl border border-pink-100 text-xs flex justify-between items-start">
+            <div>
+              <p className="font-bold text-pink-700 dark:text-pink-300">{r.name}</p>
+              {r.notes && <p className="text-[11px] text-muted-foreground italic mt-0.5">{r.notes}</p>}
+            </div>
+            <button
+              onClick={() => deleteRecipe(r.id)}
+              className="text-pink-400 hover:text-pink-600 text-xs p-0.5 ml-2 shrink-0"
+              aria-label="Borrar"
+            >
+              ✕
+            </button>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+type WatchItem = {
+  id: string;
+  title: string;
+  watched: boolean;
+  rating?: number;
+};
+
+function WatchlistSection() {
+  const [shows, setShows] = useState<WatchItem[]>(() => {
+    if (typeof window !== "undefined") {
+      try {
+        const saved = localStorage.getItem("love_watchlist");
+        return saved ? JSON.parse(saved) : [
+          { id: "1", title: "Interstellar 🍿", watched: true, rating: 5 },
+          { id: "2", title: "La La Land 🎭", watched: false },
+        ];
+      } catch {
+        return [];
+      }
+    }
+    return [];
+  });
+
+  const [title, setTitle] = useState("");
+
+  useEffect(() => {
+    let cancelled = false;
+    fetchWatchlist().then((rows) => {
+      if (!cancelled && rows && rows.length > 0) {
+        setShows(rows.map((r) => ({ id: r.id, title: r.title, watched: r.watched, rating: r.rating ?? undefined })));
+      }
+    });
+
+    const unsubscribe = subscribeToWatchlist(
+      (newItem) => {
+        if (cancelled) return;
+        setShows((prev) => {
+          if (prev.some((s) => s.id === newItem.id)) return prev;
+          return [...prev, { id: newItem.id, title: newItem.title, watched: newItem.watched, rating: newItem.rating ?? undefined }];
+        });
+      },
+      (updatedItem) => {
+        if (cancelled) return;
+        setShows((prev) => prev.map((s) => s.id === updatedItem.id ? { ...s, watched: updatedItem.watched, rating: updatedItem.rating ?? undefined } : s));
+      },
+      (deletedId) => {
+        if (cancelled) return;
+        setShows((prev) => prev.filter((s) => s.id !== deletedId));
+      }
+    );
+
+    return () => { cancelled = true; unsubscribe(); };
+  }, []);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem("love_watchlist", JSON.stringify(shows));
+    } catch {}
+  }, [shows]);
+
+  const handleAdd = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!title.trim()) return;
+    const added = await insertWatchItem(title.trim());
+    setShows((prev) => {
+      if (prev.some((s) => s.id === added.id)) return prev;
+      return [...prev, { id: added.id, title: added.title, watched: added.watched }];
+    });
+    setTitle("");
+  };
+
+  const toggleWatched = (id: string) => {
+    if (Capacitor.isNativePlatform()) {
+      Haptics.impact({ style: ImpactStyle.Light }).catch(() => {});
+    }
+    setShows((prev) => prev.map((s) => {
+      if (s.id === id) {
+        const nextWatched = !s.watched;
+        const nextRating = nextWatched ? 5 : undefined;
+        updateWatchItem(id, nextWatched, nextRating);
+        return { ...s, watched: nextWatched, rating: nextRating };
+      }
+      return s;
+    }));
+  };
+
+  const setRating = (id: string, rating: number) => {
+    setShows((prev) => prev.map((s) => {
+      if (s.id === id) {
+        updateWatchItem(id, s.watched, rating);
+        return { ...s, rating };
+      }
+      return s;
+    }));
+  };
+
+  const deleteShow = (id: string) => {
+    deleteWatchItem(id);
+    setShows((prev) => prev.filter((s) => s.id !== id));
+  };
+
+  return (
+    <div className="watchlist-section mt-4 bg-pink-50/80 dark:bg-card/80 rounded-2xl p-4 border border-pink-200/80 shadow-sm text-left">
+      <div className="text-center mb-3">
+        <h4 className="font-serif font-bold text-base text-pink-600 dark:text-pink-400 flex items-center justify-center gap-1.5">
+          <span>🎬</span> Lista de Pelis & Series
+        </h4>
+        <p className="text-xs text-muted-foreground italic">Noches de cine juntos ♡</p>
+      </div>
+
+      <form onSubmit={handleAdd} className="mb-3 flex gap-2 bg-white/90 dark:bg-card p-2 rounded-xl border border-pink-200">
+        <input
+          type="text"
+          placeholder="Nombre de la película o serie..."
+          value={title}
+          onChange={(e) => setTitle(e.target.value)}
+          required
+          className="flex-1 text-xs p-1.5 rounded-lg border border-pink-200 focus:outline-none focus:ring-1 focus:ring-pink-400 bg-transparent"
+        />
+        <Button type="submit" size="sm" className="text-xs h-7 px-3 bg-pink-500 hover:bg-pink-600 text-white rounded-lg shrink-0">
+          + Añadir ♡
+        </Button>
+      </form>
+
+      <ul className="space-y-1.5 max-h-52 overflow-y-auto pr-1">
+        {shows.map((item) => (
+          <li
+            key={item.id}
+            className={`p-2 rounded-xl text-xs flex items-center justify-between transition-all ${
+              item.watched
+                ? "bg-pink-100/50 border border-pink-200/50"
+                : "bg-white/90 dark:bg-card border border-pink-100"
+            }`}
+          >
+            <div className="flex items-center gap-2 flex-1 mr-2">
+              <input
+                type="checkbox"
+                checked={item.watched}
+                onChange={() => toggleWatched(item.id)}
+                className="accent-pink-500 rounded h-3.5 w-3.5 cursor-pointer"
+              />
+              <span className={`font-semibold ${item.watched ? "line-through text-muted-foreground" : "text-pink-900 dark:text-pink-200"}`}>
+                {item.title}
+              </span>
+            </div>
+
+            {item.watched && (
+              <div className="flex items-center gap-0.5 mr-2">
+                {[1, 2, 3, 4, 5].map((star) => (
+                  <button
+                    key={star}
+                    onClick={() => setRating(item.id, star)}
+                    className="text-xs transition-transform hover:scale-125"
+                  >
+                    {star <= (item.rating || 0) ? "❤️" : "🤍"}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            <button
+              onClick={() => deleteShow(item.id)}
+              className="text-pink-400 hover:text-pink-600 text-xs p-0.5"
+              aria-label="Borrar"
+            >
+              ✕
+            </button>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 function LoveModal({
   isOpen,
   onClose,
   memories,
+  activeTab,
+  onTabChange,
 }: {
   isOpen: boolean;
   onClose: () => void;
   memories: Memory[];
+  activeTab: "calendario" | "bucket" | "recetas" | "pelis";
+  onTabChange: (tab: "calendario" | "bucket" | "recetas" | "pelis") => void;
 }) {
   if (!isOpen) return null;
 
@@ -1138,7 +1798,7 @@ function LoveModal({
       onClick={onClose}
     >
       <div
-        className="bg-white/95 dark:bg-card/95 backdrop-blur border border-pink-200/80 rounded-3xl p-6 pt-10 sm:p-8 sm:pt-12 shadow-2xl max-w-md md:max-w-lg w-full max-h-[92vh] overflow-y-auto text-center relative"
+        className="bg-white/95 dark:bg-card/95 backdrop-blur border border-pink-200/80 rounded-3xl p-5 sm:p-7 shadow-2xl max-w-md md:max-w-lg w-full max-h-[92vh] overflow-y-auto text-center relative"
         onClick={(e) => e.stopPropagation()}
       >
         <button
@@ -1149,29 +1809,131 @@ function LoveModal({
           <X size={18} />
         </button>
 
-        <AnniversaryBanner />
+        <div className="flex justify-center gap-1.5 mb-3 p-1 bg-pink-100/60 dark:bg-pink-950/60 rounded-full text-xs font-semibold max-w-sm mx-auto">
+          <button
+            onClick={() => onTabChange("calendario")}
+            className={`px-3 py-1.5 rounded-full transition-all flex items-center gap-1 ${
+              activeTab === "calendario" ? "bg-pink-500 text-white shadow-xs font-bold" : "text-muted-foreground hover:text-foreground"
+            }`}
+          >
+            📅 <span className="hidden sm:inline">Calendario</span>
+          </button>
+          <button
+            onClick={() => onTabChange("bucket")}
+            className={`px-3 py-1.5 rounded-full transition-all flex items-center gap-1 ${
+              activeTab === "bucket" ? "bg-pink-500 text-white shadow-xs font-bold" : "text-muted-foreground hover:text-foreground"
+            }`}
+          >
+            ✨ <span className="hidden sm:inline">Deseos</span>
+          </button>
+          <button
+            onClick={() => onTabChange("recetas")}
+            className={`px-3 py-1.5 rounded-full transition-all flex items-center gap-1 ${
+              activeTab === "recetas" ? "bg-pink-500 text-white shadow-xs font-bold" : "text-muted-foreground hover:text-foreground"
+            }`}
+          >
+            🍳 <span className="hidden sm:inline">Recetas</span>
+          </button>
+          <button
+            onClick={() => onTabChange("pelis")}
+            className={`px-3 py-1.5 rounded-full transition-all flex items-center gap-1 ${
+              activeTab === "pelis" ? "bg-pink-500 text-white shadow-xs font-bold" : "text-muted-foreground hover:text-foreground"
+            }`}
+          >
+            🎬 <span className="hidden sm:inline">Pelis</span>
+          </button>
+        </div>
 
-        <LoveCalendar memories={memories} />
+        {activeTab === "calendario" && (
+          <>
+            <AnniversaryBanner />
+            <LoveCalendar memories={memories} />
+          </>
+        )}
+
+        {activeTab === "bucket" && <BucketListSection />}
+        {activeTab === "recetas" && <RecipesSection />}
+        {activeTab === "pelis" && <WatchlistSection />}
       </div>
     </div>
   );
 }
 
-function FloatingLoveBubble({ onClick }: { onClick: () => void }) {
+function FloatingSpeedDialMenu({
+  onOpenTab,
+}: {
+  onOpenTab: (tab: "calendario" | "bucket" | "recetas" | "pelis") => void;
+}) {
+  const [expanded, setExpanded] = useState(false);
+
+  const handleToggle = () => {
+    if (Capacitor.isNativePlatform()) {
+      Haptics.impact({ style: ImpactStyle.Medium }).catch(() => {});
+    }
+    setExpanded((prev) => !prev);
+  };
+
+  const handleSelectTab = (tab: "calendario" | "bucket" | "recetas" | "pelis") => {
+    if (Capacitor.isNativePlatform()) {
+      Haptics.impact({ style: ImpactStyle.Light }).catch(() => {});
+    }
+    setExpanded(false);
+    onOpenTab(tab);
+  };
+
   return (
-    <button
-      onClick={() => {
-        if (Capacitor.isNativePlatform()) {
-          Haptics.impact({ style: ImpactStyle.Medium }).catch(() => {});
-        }
-        onClick();
-      }}
-      className="fixed right-4 bottom-20 z-40 bg-gradient-to-tr from-pink-400 via-pink-500 to-rose-400 text-white p-3.5 rounded-full shadow-lg border-2 border-white hover:scale-110 active:scale-95 transition-all duration-200 flex items-center justify-center shadow-pink-300/60"
-      aria-label="Abrir detalles de nuestra historia"
-    >
-      <Heart className="w-6 h-6 fill-pink-100 text-white animate-pulse" />
-      <span className="sr-only">Ver historia y calendario</span>
-    </button>
+    <div className="fixed right-4 bottom-20 z-40 flex flex-col items-center gap-3">
+      {expanded && (
+        <div className="flex flex-col items-center gap-2.5 animate-in slide-in-from-bottom-5 duration-200">
+          <button
+            onClick={() => handleSelectTab("pelis")}
+            className="w-12 h-12 rounded-full bg-gradient-to-tr from-pink-400 to-rose-400 text-white border-2 border-white shadow-lg hover:scale-110 active:scale-95 transition-all flex items-center justify-center text-lg"
+            title="Pelis & Series"
+            aria-label="Pelis & Series"
+          >
+            🎬
+          </button>
+
+          <button
+            onClick={() => handleSelectTab("recetas")}
+            className="w-12 h-12 rounded-full bg-gradient-to-tr from-pink-400 to-rose-400 text-white border-2 border-white shadow-lg hover:scale-110 active:scale-95 transition-all flex items-center justify-center text-lg"
+            title="Recetas Favoritas"
+            aria-label="Recetas Favoritas"
+          >
+            🍳
+          </button>
+
+          <button
+            onClick={() => handleSelectTab("bucket")}
+            className="w-12 h-12 rounded-full bg-gradient-to-tr from-pink-400 to-rose-400 text-white border-2 border-white shadow-lg hover:scale-110 active:scale-95 transition-all flex items-center justify-center text-lg"
+            title="Bucket List & Deseos"
+            aria-label="Bucket List & Deseos"
+          >
+            ✨
+          </button>
+
+          <button
+            onClick={() => handleSelectTab("calendario")}
+            className="w-12 h-12 rounded-full bg-gradient-to-tr from-pink-400 to-rose-400 text-white border-2 border-white shadow-lg hover:scale-110 active:scale-95 transition-all flex items-center justify-center text-lg"
+            title="Calendario & Fechas"
+            aria-label="Calendario & Fechas"
+          >
+            📅
+          </button>
+        </div>
+      )}
+
+      <button
+        onClick={handleToggle}
+        className={`bg-gradient-to-tr from-pink-400 via-pink-500 to-rose-400 text-white p-3.5 rounded-full shadow-lg border-2 border-white hover:scale-110 active:scale-95 transition-all duration-200 flex items-center justify-center shadow-pink-300/60 ${
+          expanded ? "rotate-45" : ""
+        }`}
+        aria-label="Menú principal de opciones"
+      >
+        {expanded ? <X className="w-6 h-6 text-white" /> : <Heart className="w-6 h-6 fill-pink-100 text-white animate-pulse" />}
+        <span className="sr-only">Abrir menú de opciones</span>
+      </button>
+    </div>
   );
 }
 
@@ -1179,6 +1941,56 @@ export function Timeline() {
   const [local, setLocal] = useState<Memory[]>([]);
   const [adding, setAdding] = useState(false);
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [activeModalTab, setActiveModalTab] = useState<"calendario" | "bucket" | "recetas" | "pelis">("calendario");
+  const [allReactions, setAllReactions] = useState<ReactionRecord>({});
+  const [refreshing, setRefreshing] = useState(false);
+  const [pullDistance, setPullDistance] = useState(0);
+  const touchStartY = useRef(0);
+
+  const handleTouchStart = (e: React.TouchEvent) => {
+    if (window.scrollY <= 0) {
+      touchStartY.current = e.touches[0].clientY;
+    } else {
+      touchStartY.current = 0;
+    }
+  };
+
+  const handleTouchMove = (e: React.TouchEvent) => {
+    if (touchStartY.current <= 0) return;
+    const currentY = e.touches[0].clientY;
+    const distance = currentY - touchStartY.current;
+    if (distance > 0 && window.scrollY <= 0) {
+      setPullDistance(Math.min(distance * 0.4, 90));
+    }
+  };
+
+  const handleTouchEnd = async () => {
+    if (pullDistance > 45) {
+      setRefreshing(true);
+      if (Capacitor.isNativePlatform()) {
+        Haptics.impact({ style: ImpactStyle.Medium }).catch(() => {});
+      }
+      try {
+        await Promise.all([
+          fetchMemories().then((rows) => setLocal(rows.map(toMemory))),
+          fetchReactions().then((res) => setAllReactions(res)),
+          checkForNewMemories(),
+          checkForCalendarReminders(),
+        ]);
+      } catch (err) {
+        console.error("[Refresh] Error refreshing data:", err);
+      }
+      setTimeout(() => {
+        setRefreshing(false);
+        setPullDistance(0);
+      }, 500);
+    } else {
+      setPullDistance(0);
+      setRefreshing(false);
+    }
+    touchStartY.current = 0;
+  };
+
   const [progress, setProgress] = useState(0);
   const [supabaseError, setSupabaseError] = useState<string>();
   const [spotifyToken, setSpotifyToken] = useState<string | null>(() => {
@@ -1193,6 +2005,102 @@ export function Timeline() {
   const [currentTrackUri, setCurrentTrackUri] = useState<string | null>(null);
   const lineRef = useRef<HTMLDivElement>(null);
   const sdkTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    fetchReactions().then((res) => {
+      if (!cancelled && res) {
+        setAllReactions(res);
+      }
+    });
+
+    const unsubscribe = subscribeToReactions(
+      (memoryId, emoji) => {
+        if (cancelled) return;
+        setAllReactions((prev) => {
+          const currentMap = prev[memoryId] || {};
+          const currentCount = currentMap[emoji] || 0;
+          return {
+            ...prev,
+            [memoryId]: {
+              ...currentMap,
+              [emoji]: currentCount + 1,
+            },
+          };
+        });
+      },
+      (deletedMemoryId) => {
+        if (cancelled) return;
+        setAllReactions((prev) => {
+          const next = { ...prev };
+          delete next[deletedMemoryId];
+          try {
+            localStorage.removeItem(`love_react_${deletedMemoryId}`);
+          } catch {}
+          return next;
+        });
+      }
+    );
+
+    return () => {
+      cancelled = true;
+      unsubscribe();
+    };
+  }, []);
+
+  const handleReact = (targetId: string, emoji: string) => {
+    if (Capacitor.isNativePlatform()) {
+      Haptics.impact({ style: ImpactStyle.Light }).catch(() => {});
+    }
+    addReaction(targetId, emoji);
+    setAllReactions((prev) => {
+      const currentMap = prev[targetId] || {};
+      const currentCount = currentMap[emoji] || 0;
+      return {
+        ...prev,
+        [targetId]: {
+          ...currentMap,
+          [emoji]: currentCount + 1,
+        },
+      };
+    });
+  };
+
+  const handleRemoveReaction = (targetId: string) => {
+    if (Capacitor.isNativePlatform()) {
+      Haptics.impact({ style: ImpactStyle.Light }).catch(() => {});
+    }
+    deleteReactions(targetId);
+    setAllReactions((prev) => {
+      const next = { ...prev };
+      delete next[targetId];
+      try {
+        localStorage.removeItem(`love_react_${targetId}`);
+      } catch {}
+      return next;
+    });
+  };
+
+  const handleRemoveEmoji = (targetId: string, emoji: string) => {
+    if (Capacitor.isNativePlatform()) {
+      Haptics.impact({ style: ImpactStyle.Light }).catch(() => {});
+    }
+    setAllReactions((prev) => {
+      const currentMap = { ...(prev[targetId] || {}) };
+      if (currentMap[emoji]) {
+        currentMap[emoji] = Math.max(0, currentMap[emoji] - 1);
+        if (currentMap[emoji] === 0) delete currentMap[emoji];
+      }
+      try {
+        localStorage.setItem(`love_react_${targetId}`, JSON.stringify(currentMap));
+      } catch {}
+      return {
+        ...prev,
+        [targetId]: currentMap,
+      };
+    });
+  };
 
   const deleteMemoryMutation = useMutation({
     mutationFn: async (id: string): Promise<string> => {
@@ -1662,7 +2570,14 @@ export function Timeline() {
   let index = 0;
 
   return (
-    <section className="story" aria-labelledby="story-title">
+    <section
+      className="story"
+      aria-labelledby="story-title"
+      onTouchStart={handleTouchStart}
+      onTouchMove={handleTouchMove}
+      onTouchEnd={handleTouchEnd}
+    >
+      <PullToRefreshIndicator refreshing={refreshing} pullDistance={pullDistance} />
       <div className="eyebrow">el siguiente capítulo</div>
       <h2 id="story-title" className="story-title">
         Nuestra Historia
@@ -1695,6 +2610,10 @@ export function Timeline() {
                       : undefined
                   }
                   isPlaying={currentTrackUri === trackUriFromMemory(m.music_url)}
+                  reactions={allReactions[m.id]}
+                  onReact={handleReact}
+                  onRemoveReaction={handleRemoveReaction}
+                  onRemoveEmoji={handleRemoveEmoji}
                 />
               ))}
           </div>
@@ -1810,8 +2729,19 @@ export function Timeline() {
         </div>
       )}
 
-      <FloatingLoveBubble onClick={() => setIsModalOpen(true)} />
-      <LoveModal isOpen={isModalOpen} onClose={() => setIsModalOpen(false)} memories={all} />
+      <FloatingSpeedDialMenu
+        onOpenTab={(tab) => {
+          setActiveModalTab(tab);
+          setIsModalOpen(true);
+        }}
+      />
+      <LoveModal
+        isOpen={isModalOpen}
+        onClose={() => setIsModalOpen(false)}
+        memories={all}
+        activeTab={activeModalTab}
+        onTabChange={(tab) => setActiveModalTab(tab)}
+      />
 
     </section>
   );
