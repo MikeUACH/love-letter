@@ -2057,30 +2057,15 @@ export function Timeline() {
     });
 
     const unsubscribe = subscribeToReactions(
-      (memoryId, emoji) => {
+      async () => {
         if (cancelled) return;
-        setAllReactions((prev) => {
-          const currentMap = prev[memoryId] || {};
-          const currentCount = currentMap[emoji] || 0;
-          return {
-            ...prev,
-            [memoryId]: {
-              ...currentMap,
-              [emoji]: currentCount + 1,
-            },
-          };
-        });
+        const fresh = await fetchReactions();
+        if (!cancelled) setAllReactions(fresh);
       },
-      (deletedMemoryId) => {
+      async () => {
         if (cancelled) return;
-        setAllReactions((prev) => {
-          const next = { ...prev };
-          delete next[deletedMemoryId];
-          try {
-            localStorage.removeItem(`love_react_${deletedMemoryId}`);
-          } catch {}
-          return next;
-        });
+        const fresh = await fetchReactions();
+        if (!cancelled) setAllReactions(fresh);
       }
     );
 
@@ -2090,58 +2075,31 @@ export function Timeline() {
     };
   }, []);
 
-  const handleReact = (targetId: string, emoji: string) => {
+  const handleReact = async (targetId: string, emoji: string) => {
     if (Capacitor.isNativePlatform()) {
       Haptics.impact({ style: ImpactStyle.Light }).catch(() => {});
     }
-    addReaction(targetId, emoji);
-    setAllReactions((prev) => {
-      const currentMap = prev[targetId] || {};
-      const currentCount = currentMap[emoji] || 0;
-      return {
-        ...prev,
-        [targetId]: {
-          ...currentMap,
-          [emoji]: currentCount + 1,
-        },
-      };
-    });
+    await addReaction(targetId, emoji);
+    const fresh = await fetchReactions();
+    setAllReactions(fresh);
   };
 
-  const handleRemoveReaction = (targetId: string) => {
+  const handleRemoveReaction = async (targetId: string) => {
     if (Capacitor.isNativePlatform()) {
       Haptics.impact({ style: ImpactStyle.Light }).catch(() => {});
     }
-    deleteReactions(targetId);
-    setAllReactions((prev) => {
-      const next = { ...prev };
-      delete next[targetId];
-      try {
-        localStorage.removeItem(`love_react_${targetId}`);
-      } catch {}
-      return next;
-    });
+    await deleteReactions(targetId);
+    const fresh = await fetchReactions();
+    setAllReactions(fresh);
   };
 
-  const handleRemoveEmoji = (targetId: string, emoji: string) => {
+  const handleRemoveEmoji = async (targetId: string, emoji: string) => {
     if (Capacitor.isNativePlatform()) {
       Haptics.impact({ style: ImpactStyle.Light }).catch(() => {});
     }
-    void deleteSingleReaction(targetId, emoji);
-    setAllReactions((prev) => {
-      const currentMap = { ...(prev[targetId] || {}) };
-      if (currentMap[emoji]) {
-        currentMap[emoji] = Math.max(0, currentMap[emoji] - 1);
-        if (currentMap[emoji] === 0) delete currentMap[emoji];
-      }
-      try {
-        localStorage.setItem(`love_react_${targetId}`, JSON.stringify(currentMap));
-      } catch {}
-      return {
-        ...prev,
-        [targetId]: currentMap,
-      };
-    });
+    await deleteSingleReaction(targetId, emoji);
+    const fresh = await fetchReactions();
+    setAllReactions(fresh);
   };
 
   const deleteMemoryMutation = useMutation({
