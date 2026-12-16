@@ -5,7 +5,7 @@ import { Browser } from "@capacitor/browser";
 import { Capacitor, registerPlugin } from "@capacitor/core";
 import { LocalNotifications } from "@capacitor/local-notifications";
 import { Haptics, ImpactStyle } from "@capacitor/haptics";
-import { Camera, Heart, Music2, Pause, Play, Plus, Smile, X, Trash2 } from "lucide-react";
+import { Camera, Heart, Music2, Pause, Play, Plus, RotateCcw, Smile, X, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { RelationshipPets } from "@/components/RelationshipPets";
 import {
@@ -1897,11 +1897,11 @@ function FloatingSpeedDialMenu({
         <div className="flex flex-col items-center gap-2.5 animate-in slide-in-from-bottom-5 duration-200">
           <button
             onClick={handleRefreshClick}
-            className="w-12 h-12 rounded-full bg-gradient-to-tr from-rose-400 to-pink-500 text-white border-2 border-white shadow-lg hover:scale-110 active:scale-95 transition-all flex items-center justify-center text-lg"
+            className="w-12 h-12 rounded-full bg-gradient-to-tr from-pink-400 to-rose-400 text-white border-2 border-white shadow-lg hover:scale-110 active:scale-95 transition-all flex items-center justify-center"
             title="Actualizar datos"
             aria-label="Actualizar datos"
           >
-            🔄
+            <RotateCcw size={20} className="text-white" />
           </button>
 
           <button
