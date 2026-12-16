@@ -295,7 +295,7 @@ function ReactionPicker({
       </button>
 
       {open && (
-        <div className={`absolute bottom-full mb-2 ${positionClass} z-50 bg-white/95 dark:bg-card/95 backdrop-blur border border-pink-200/90 rounded-full p-2 px-3 shadow-2xl flex items-center gap-1.5 animate-in zoom-in-95 duration-150 max-w-[290px] overflow-x-auto whitespace-nowrap`}>
+        <div className={`absolute bottom-full mb-1.5 ${positionClass} z-50 bg-white/95 dark:bg-card/95 backdrop-blur border border-pink-200/90 rounded-full p-1 px-2 shadow-xl flex items-center gap-1 animate-in zoom-in-95 duration-150 max-w-[250px] overflow-x-auto whitespace-nowrap`}>
           {EMOJI_OPTIONS.map((emoji) => (
             <button
               key={emoji}
@@ -304,7 +304,7 @@ function ReactionPicker({
                 onReact(targetId, emoji);
                 setOpen(false);
               }}
-              className="text-2xl sm:text-3xl p-1.5 hover:scale-125 transition-transform active:scale-95 shrink-0"
+              className="text-xl sm:text-2xl p-1 hover:scale-125 transition-transform active:scale-95 shrink-0"
             >
               {emoji}
             </button>
@@ -316,7 +316,7 @@ function ReactionPicker({
                 onRemoveReaction(targetId);
                 setOpen(false);
               }}
-              className="text-sm text-pink-400 hover:text-pink-600 p-1.5 hover:scale-110 transition-transform shrink-0 ml-1 border-l border-pink-200/60 pl-2 font-bold"
+              className="text-xs text-pink-400 hover:text-pink-600 p-1 hover:scale-110 transition-transform shrink-0 ml-0.5 border-l border-pink-200/60 pl-1 font-bold"
               aria-label="Quitar reacción"
               title="Quitar todas las reacciones"
             >
