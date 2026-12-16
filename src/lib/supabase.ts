@@ -296,6 +296,20 @@ export async function deleteReactions(memoryId: string): Promise<void> {
   }
 }
 
+export async function deleteSingleReaction(memoryId: string, emoji: string): Promise<void> {
+  const { error } = await getClient()
+    .from("memory_reactions")
+    .delete()
+    .eq("memory_id", memoryId)
+    .eq("emoji", emoji);
+
+  if (error) {
+    console.error("[Supabase] ERROR deleting single reaction:", error.message, error.details, error.hint);
+  } else {
+    console.log("[Supabase] DELETED single reaction successfully:", memoryId, emoji);
+  }
+}
+
 let reactionChannelSequence = 0;
 
 export function subscribeToReactions(

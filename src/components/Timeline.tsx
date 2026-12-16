@@ -27,6 +27,7 @@ import {
   fetchReactions,
   addReaction,
   deleteReactions,
+  deleteSingleReaction,
   subscribeToReactions,
   fetchBucketList,
   insertBucketItem,
@@ -2126,6 +2127,7 @@ export function Timeline() {
     if (Capacitor.isNativePlatform()) {
       Haptics.impact({ style: ImpactStyle.Light }).catch(() => {});
     }
+    void deleteSingleReaction(targetId, emoji);
     setAllReactions((prev) => {
       const currentMap = { ...(prev[targetId] || {}) };
       if (currentMap[emoji]) {
