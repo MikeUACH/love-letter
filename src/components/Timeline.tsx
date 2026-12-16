@@ -1898,16 +1898,16 @@ function FloatingSpeedDialMenu({
         <div className="flex flex-col items-center gap-2.5 animate-in slide-in-from-bottom-5 duration-200">
           <button
             onClick={handleRefreshClick}
-            className="w-12 h-12 rounded-full bg-gradient-to-tr from-pink-400 to-rose-400 text-white border-2 border-white shadow-lg hover:scale-110 active:scale-95 transition-all flex items-center justify-center"
+            className="w-12 h-12 rounded-full bg-white dark:bg-card text-pink-600 dark:text-pink-400 border border-pink-200 shadow-xl shadow-pink-500/10 hover:scale-110 active:scale-95 transition-all flex items-center justify-center"
             title="Actualizar datos"
             aria-label="Actualizar datos"
           >
-            <RotateCcw size={20} className="text-white" />
+            <RotateCcw size={20} className="text-pink-600 dark:text-pink-400" />
           </button>
 
           <button
             onClick={() => handleSelectTab("pelis")}
-            className="w-12 h-12 rounded-full bg-gradient-to-tr from-pink-400 to-rose-400 text-white border-2 border-white shadow-lg hover:scale-110 active:scale-95 transition-all flex items-center justify-center text-lg"
+            className="w-12 h-12 rounded-full bg-gradient-to-tr from-pink-400 to-rose-400 text-white border-2 border-white shadow-xl shadow-pink-500/15 hover:scale-110 active:scale-95 transition-all flex items-center justify-center text-lg"
             title="Pelis & Series"
             aria-label="Pelis & Series"
           >
@@ -1916,7 +1916,7 @@ function FloatingSpeedDialMenu({
 
           <button
             onClick={() => handleSelectTab("recetas")}
-            className="w-12 h-12 rounded-full bg-gradient-to-tr from-pink-400 to-rose-400 text-white border-2 border-white shadow-lg hover:scale-110 active:scale-95 transition-all flex items-center justify-center text-lg"
+            className="w-12 h-12 rounded-full bg-gradient-to-tr from-pink-400 to-rose-400 text-white border-2 border-white shadow-xl shadow-pink-500/15 hover:scale-110 active:scale-95 transition-all flex items-center justify-center text-lg"
             title="Recetas Favoritas"
             aria-label="Recetas Favoritas"
           >
@@ -1925,7 +1925,7 @@ function FloatingSpeedDialMenu({
 
           <button
             onClick={() => handleSelectTab("bucket")}
-            className="w-12 h-12 rounded-full bg-gradient-to-tr from-pink-400 to-rose-400 text-white border-2 border-white shadow-lg hover:scale-110 active:scale-95 transition-all flex items-center justify-center text-lg"
+            className="w-12 h-12 rounded-full bg-gradient-to-tr from-pink-400 to-rose-400 text-white border-2 border-white shadow-xl shadow-pink-500/15 hover:scale-110 active:scale-95 transition-all flex items-center justify-center text-lg"
             title="Bucket List & Deseos"
             aria-label="Bucket List & Deseos"
           >
@@ -1934,7 +1934,7 @@ function FloatingSpeedDialMenu({
 
           <button
             onClick={() => handleSelectTab("calendario")}
-            className="w-12 h-12 rounded-full bg-gradient-to-tr from-pink-400 to-rose-400 text-white border-2 border-white shadow-lg hover:scale-110 active:scale-95 transition-all flex items-center justify-center text-lg"
+            className="w-12 h-12 rounded-full bg-gradient-to-tr from-pink-400 to-rose-400 text-white border-2 border-white shadow-xl shadow-pink-500/15 hover:scale-110 active:scale-95 transition-all flex items-center justify-center text-lg"
             title="Calendario & Fechas"
             aria-label="Calendario & Fechas"
           >
@@ -1945,7 +1945,7 @@ function FloatingSpeedDialMenu({
 
       <button
         onClick={handleToggle}
-        className={`bg-gradient-to-tr from-pink-400 via-pink-500 to-rose-400 text-white p-3.5 rounded-full shadow-lg border-2 border-white hover:scale-110 active:scale-95 transition-all duration-200 flex items-center justify-center shadow-pink-300/60 ${
+        className={`bg-gradient-to-tr from-pink-400 via-pink-500 to-rose-400 text-white p-3.5 rounded-full shadow-2xl shadow-pink-500/25 border-2 border-white hover:scale-110 active:scale-95 transition-all duration-200 flex items-center justify-center ${
           expanded ? "rotate-45" : ""
         }`}
         aria-label="Menú principal de opciones"
