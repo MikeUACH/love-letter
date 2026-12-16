@@ -1861,8 +1861,10 @@ function LoveModal({
 
 function FloatingSpeedDialMenu({
   onOpenTab,
+  onRefresh,
 }: {
   onOpenTab: (tab: "calendario" | "bucket" | "recetas" | "pelis") => void;
+  onRefresh: () => void;
 }) {
   const [expanded, setExpanded] = useState(false);
 
@@ -1881,10 +1883,27 @@ function FloatingSpeedDialMenu({
     onOpenTab(tab);
   };
 
+  const handleRefreshClick = () => {
+    if (Capacitor.isNativePlatform()) {
+      Haptics.impact({ style: ImpactStyle.Medium }).catch(() => {});
+    }
+    setExpanded(false);
+    onRefresh();
+  };
+
   return (
     <div className="fixed right-4 bottom-20 z-40 flex flex-col items-center gap-3">
       {expanded && (
         <div className="flex flex-col items-center gap-2.5 animate-in slide-in-from-bottom-5 duration-200">
+          <button
+            onClick={handleRefreshClick}
+            className="w-12 h-12 rounded-full bg-gradient-to-tr from-rose-400 to-pink-500 text-white border-2 border-white shadow-lg hover:scale-110 active:scale-95 transition-all flex items-center justify-center text-lg"
+            title="Actualizar datos"
+            aria-label="Actualizar datos"
+          >
+            🔄
+          </button>
+
           <button
             onClick={() => handleSelectTab("pelis")}
             className="w-12 h-12 rounded-full bg-gradient-to-tr from-pink-400 to-rose-400 text-white border-2 border-white shadow-lg hover:scale-110 active:scale-95 transition-all flex items-center justify-center text-lg"
@@ -1989,6 +2008,27 @@ export function Timeline() {
       setRefreshing(false);
     }
     touchStartY.current = 0;
+  };
+
+  const handleGlobalRefresh = async () => {
+    setRefreshing(true);
+    if (Capacitor.isNativePlatform()) {
+      Haptics.impact({ style: ImpactStyle.Medium }).catch(() => {});
+    }
+    try {
+      await Promise.all([
+        fetchMemories().then((rows) => setLocal(rows.map(toMemory))),
+        fetchReactions().then((res) => setAllReactions(res)),
+        checkForNewMemories(),
+        checkForCalendarReminders(),
+      ]);
+    } catch (err) {
+      console.error("[Refresh] Error refreshing:", err);
+    }
+    setTimeout(() => {
+      setRefreshing(false);
+      setPullDistance(0);
+    }, 600);
   };
 
   const [progress, setProgress] = useState(0);
@@ -2734,6 +2774,7 @@ export function Timeline() {
           setActiveModalTab(tab);
           setIsModalOpen(true);
         }}
+        onRefresh={handleGlobalRefresh}
       />
       <LoveModal
         isOpen={isModalOpen}

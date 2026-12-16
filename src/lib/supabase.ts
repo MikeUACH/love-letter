@@ -271,15 +271,16 @@ export async function addReaction(memoryId: string, emoji: string): Promise<void
 }
 
 export async function deleteReactions(memoryId: string): Promise<void> {
-  const { error } = await getClient()
+  const { data, error } = await getClient()
     .from("memory_reactions")
     .delete()
-    .eq("memory_id", memoryId);
+    .eq("memory_id", memoryId)
+    .select();
 
   if (error) {
-    console.error("[Supabase] Error deleting reactions for memory:", error.message);
+    console.error("[Supabase] ERROR deleting reactions:", error.message, error.details, error.hint);
   } else {
-    console.log("[Supabase] Successfully deleted reactions for memory:", memoryId);
+    console.log("[Supabase] DELETED reactions successfully. Rows deleted:", data);
   }
 
   if (typeof window !== "undefined") {
