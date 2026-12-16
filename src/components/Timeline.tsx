@@ -1289,6 +1289,29 @@ function LoveCalendar({ memories }: { memories: Memory[] }) {
   );
 }
 
+// Helper function to send Android native notifications
+async function sendNativeNotification(title: string, body?: string) {
+  if (!Capacitor.isNativePlatform()) return;
+  try {
+    const perm = await LocalNotifications.checkPermissions();
+    if (perm.display !== "granted") {
+      await LocalNotifications.requestPermissions();
+    }
+    await LocalNotifications.schedule({
+      notifications: [
+        {
+          title,
+          body: body || "Entra a la app para descubrirlo ♡",
+          id: Math.floor(Math.random() * 100000),
+          schedule: { at: new Date(Date.now() + 200) },
+        },
+      ],
+    });
+  } catch (err) {
+    console.error("[Notifications] Error triggering notification:", err);
+  }
+}
+
 type BucketItem = {
   id: string;
   title: string;
@@ -1330,6 +1353,7 @@ function BucketListSection() {
         if (cancelled) return;
         setItems((prev) => {
           if (prev.some((i) => i.id === newItem.id)) return prev;
+          sendNativeNotification("✨ ¡Nuevo deseo en la Bucket List!", `"${newItem.title}"`);
           return [...prev, { id: newItem.id, title: newItem.title, category: newItem.category as any, done: newItem.done }];
         });
       },
@@ -1507,6 +1531,7 @@ function RecipesSection() {
         if (cancelled) return;
         setRecipes((prev) => {
           if (prev.some((r) => r.id === newRecipe.id)) return prev;
+          sendNativeNotification("🍳 ¡Nueva receta añadida!", `"${newRecipe.name}"`);
           return [...prev, { id: newRecipe.id, name: newRecipe.name, category: newRecipe.category as any, notes: newRecipe.notes ?? undefined }];
         });
       },
@@ -1642,6 +1667,7 @@ function WatchlistSection() {
         if (cancelled) return;
         setShows((prev) => {
           if (prev.some((s) => s.id === newItem.id)) return prev;
+          sendNativeNotification("🎬 ¡Nueva película en la lista!", `"${newItem.title}"`);
           return [...prev, { id: newItem.id, title: newItem.title, watched: newItem.watched, rating: newItem.rating ?? undefined }];
         });
       },
@@ -2060,7 +2086,10 @@ export function Timeline() {
       async () => {
         if (cancelled) return;
         const fresh = await fetchReactions();
-        if (!cancelled) setAllReactions(fresh);
+        if (!cancelled) {
+          setAllReactions(fresh);
+          sendNativeNotification("❤️ ¡Nueva reacción!", "A tu pareja le encantó un recuerdo ♡");
+        }
       },
       async () => {
         if (cancelled) return;
